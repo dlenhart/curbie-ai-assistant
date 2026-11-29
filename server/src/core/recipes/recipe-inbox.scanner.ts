@@ -1,4 +1,5 @@
 import { SCAN_PROBLEM_MESSAGES } from '../../constants';
+import { ModelRefusedError } from '../model/errors/model-refused.error';
 import { ModelUnavailableError } from '../model/errors/model-unavailable.error';
 import { OcrFailedError } from './errors/ocr-failed.error';
 import { OcrUnavailableError } from './errors/ocr-unavailable.error';
@@ -113,6 +114,7 @@ export class RecipeInboxScanner {
   private problemReasonFor(error: unknown): string | null {
     if (error instanceof OcrUnavailableError) return SCAN_PROBLEM_MESSAGES.ocrUnavailable;
     if (error instanceof OcrFailedError) return SCAN_PROBLEM_MESSAGES.ocrFailed;
+    if (error instanceof ModelRefusedError) return SCAN_PROBLEM_MESSAGES.modelRefused;
     if (error instanceof ModelUnavailableError) return SCAN_PROBLEM_MESSAGES.modelUnavailable;
     return null;
   }

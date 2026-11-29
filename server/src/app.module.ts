@@ -1,10 +1,9 @@
 import { resolve } from 'node:path';
-import { Module } from '@nestjs/common';
+import { Logger, Module } from '@nestjs/common';
 import type Database from 'better-sqlite3';
 import { DataDirectoryRecipeFileStore } from './adapters/files/data-directory-recipe-file.store';
-import { OllamaModelCatalogAdapter } from './adapters/model/ollama-model-catalog.adapter';
-import { OllamaModelAdapter } from './adapters/model/ollama-model.adapter';
-import { OllamaModelLoader } from './adapters/model/ollama-model.loader';
+import type { ModelAdapters } from './adapters/model/interfaces/model-adapters.interface';
+import { createModelAdapters } from './adapters/model/model-adapters.factory';
 import { VisionOcrInvoker } from './adapters/ocr/vision-ocr.invoker';
 import { DatabaseLifecycle } from './adapters/persistence/database.lifecycle';
 import { openDatabase } from './adapters/persistence/database.factory';
@@ -13,6 +12,7 @@ import { SqliteSettingsRepository } from './adapters/persistence/sqlite-settings
 import { SqliteTranscriptRepository } from './adapters/persistence/sqlite-transcript.repository';
 import { createSkillAdapters } from './adapters/skills/skill-adapters.factory';
 import { loadSkillDocuments } from './adapters/skills/skill-directory.loader';
+import { logIgnoredStoredModel } from './adapters/system/ignored-stored-model.logger';
 import { RandomIdGenerator } from './adapters/system/random-id.generator';
 import { buildSupportedTimeZones } from './adapters/system/supported-time-zones.factory';
 import { SystemClock } from './adapters/system/system.clock';
@@ -30,6 +30,7 @@ import {
   GENERATION_QUEUE,
   ID_GENERATOR,
   MODEL,
+  MODEL_ADAPTERS,
   MODEL_CATALOG,
   MODEL_LOADER,
   OCR,
@@ -50,7 +51,7 @@ import { buildSystemPrompt } from './core/conversation/system-prompt.builder';
 import type { ModelCatalogPort } from './core/model/interfaces/model-catalog-port.interface';
 import type { ModelLoaderPort } from './core/model/interfaces/model-loader-port.interface';
 import type { ModelPort } from './core/model/interfaces/model-port.interface';
-import { ModelLoadingDecorator } from './core/model/model-loading.decorator';
+import { ProviderModelPolicy } from './core/model/provider-model.policy';
 import type { OcrPort } from './core/recipes/interfaces/ocr-port.interface';
 import type { RecipeFileStore } from './core/recipes/interfaces/recipe-file-store.interface';
 import type { RecipeRepository } from './core/recipes/interfaces/recipe-repository.interface';
@@ -90,32 +91,24 @@ import type { CurbieConfig } from './infrastructure/config/interfaces/curbie-con
       useFactory: (database: Database.Database): TranscriptRepository => new SqliteTranscriptRepository(database),
     },
     {
-      provide: MODEL_LOADER,
+      provide: MODEL_ADAPTERS,
       inject: [CONFIG],
-      useFactory: (config: CurbieConfig): ModelLoaderPort =>
-        new OllamaModelLoader({
-          baseUrl: config.ollamaBaseUrl,
-          getFunction: (url, init) => fetch(url, init),
-          postFunction: (url, init) => fetch(url, init),
-        }),
+      useFactory: (config: CurbieConfig): ModelAdapters => createModelAdapters(config),
+    },
+    {
+      provide: MODEL_LOADER,
+      inject: [MODEL_ADAPTERS],
+      useFactory: (adapters: ModelAdapters): ModelLoaderPort => adapters.loader,
     },
     {
       provide: MODEL,
-      inject: [CONFIG, MODEL_LOADER],
-      useFactory: (config: CurbieConfig, loader: ModelLoaderPort): ModelPort =>
-        new ModelLoadingDecorator(
-          loader,
-          new OllamaModelAdapter({
-            baseUrl: config.ollamaBaseUrl,
-            fetchFunction: (url, init) => fetch(url, init),
-          }),
-        ),
+      inject: [MODEL_ADAPTERS],
+      useFactory: (adapters: ModelAdapters): ModelPort => adapters.model,
     },
     {
       provide: MODEL_CATALOG,
-      inject: [CONFIG],
-      useFactory: (config: CurbieConfig): ModelCatalogPort =>
-        new OllamaModelCatalogAdapter({ baseUrl: config.ollamaBaseUrl, fetchFunction: (url, init) => fetch(url, init) }),
+      inject: [MODEL_ADAPTERS],
+      useFactory: (adapters: ModelAdapters): ModelCatalogPort => adapters.catalog,
     },
     {
       provide: SETTINGS_REPOSITORY,
@@ -135,10 +128,11 @@ import type { CurbieConfig } from './infrastructure/config/interfaces/curbie-con
         clock: Clock,
         config: CurbieConfig,
         supportedTimeZones: ReadonlySet<string>,
-      ): HouseholdSettingsService =>
-        new HouseholdSettingsService({
+      ): HouseholdSettingsService => {
+        const settings = new HouseholdSettingsService({
           repository,
           modelCatalog,
+          modelPolicy: new ProviderModelPolicy(config.modelProvider),
           clock,
           supportedTimeZones,
           defaults: {
@@ -146,7 +140,10 @@ import type { CurbieConfig } from './infrastructure/config/interfaces/curbie-con
             timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             units: DEFAULT_UNITS,
           },
-        }),
+        });
+        logIgnoredStoredModel(settings, config, new Logger('Settings'));
+        return settings;
+      },
     },
     {
       provide: TOOL_REGISTRY,

@@ -4,6 +4,7 @@ import { FakeModelCatalog } from '../testing/fake-model.catalog';
 import { FixedClock } from '../testing/fixed.clock';
 import { InMemorySettingsRepository } from '../testing/in-memory-settings.repository';
 import { InvalidSettingsError } from './errors/invalid-settings.error';
+import { ProviderModelPolicy } from '../model/provider-model.policy';
 import { HouseholdSettingsService } from './household-settings.service';
 import type { HouseholdSettings } from './interfaces/household-settings.interface';
 
@@ -15,12 +16,17 @@ describe('HouseholdSettingsService', () => {
   let repository: InMemorySettingsRepository;
   let catalog: FakeModelCatalog;
 
-  function createService(modelCatalog: FakeModelCatalog = catalog): HouseholdSettingsService {
+  function createService(
+    modelCatalog: FakeModelCatalog = catalog,
+    modelPolicy: ProviderModelPolicy = new ProviderModelPolicy('ollama'),
+    defaults: HouseholdSettings = DEFAULTS,
+  ): HouseholdSettingsService {
     return new HouseholdSettingsService({
       repository,
       modelCatalog,
+      modelPolicy,
       clock: new FixedClock(new Date('2026-11-15T12:00:00.000Z')),
-      defaults: DEFAULTS,
+      defaults,
       supportedTimeZones: ZONES,
     });
   }
@@ -150,6 +156,7 @@ describe('HouseholdSettingsService', () => {
         new HouseholdSettingsService({
           repository,
           modelCatalog: catalog,
+          modelPolicy: new ProviderModelPolicy('ollama'),
           clock: new FixedClock(new Date('2026-11-15T12:00:00.000Z')),
           defaults: { ...DEFAULTS, timeZone: 'Etc/Unknown' },
           supportedTimeZones: ZONES,
@@ -159,5 +166,59 @@ describe('HouseholdSettingsService', () => {
 
   it('supportedTimeZones() returns the zones sorted', () => {
     expect(createService().supportedTimeZones()).toEqual(['America/Chicago', 'America/New_York', 'UTC']);
+  });
+
+  describe('provider model policy', () => {
+    const ANTHROPIC_DEFAULTS: HouseholdSettings = { ...DEFAULTS, modelName: 'claude-haiku-5-5' };
+
+    function createAnthropicService(): HouseholdSettingsService {
+      return createService(catalog, new ProviderModelPolicy('anthropic'), ANTHROPIC_DEFAULTS);
+    }
+
+    it('uses the provider default when the stored model belongs to the other provider', () => {
+      repository.saveAll({ modelName: 'qwen3:4b-instruct' }, '2026-11-15T11:00:00.000Z');
+      const service = createAnthropicService();
+      expect(service.current().modelName).toBe('claude-haiku-5-5');
+      expect(service.readForEditing().fieldErrors.modelName).toBeUndefined();
+      expect(service.ignoredStoredModelName()).toBe('qwen3:4b-instruct');
+    });
+
+    it('uses the Ollama default when a stored Claude model meets the ollama policy', () => {
+      repository.saveAll({ modelName: 'claude-haiku-5-5' }, '2026-11-15T11:00:00.000Z');
+      const service = createService();
+      expect(service.current().modelName).toBe(DEFAULTS.modelName);
+      expect(service.ignoredStoredModelName()).toBe('claude-haiku-5-5');
+    });
+
+    it('does not overwrite the stored model on read', () => {
+      repository.saveAll({ modelName: 'qwen3:4b-instruct' }, '2026-11-15T11:00:00.000Z');
+      createAnthropicService().current();
+      expect(repository.loadAll().modelName).toBe('qwen3:4b-instruct');
+    });
+
+    it('ignoredStoredModelName is undefined when the stored model belongs', () => {
+      repository.saveAll({ modelName: 'qwen3:8b' }, '2026-11-15T11:00:00.000Z');
+      expect(createService().ignoredStoredModelName()).toBeUndefined();
+    });
+
+    it('uses the default and reports nothing ignored when the stored model name is blank', () => {
+      repository.saveAll({ modelName: '   ' }, '2026-11-15T11:00:00.000Z');
+      const service = createService();
+      expect(service.current().modelName).toBe(DEFAULTS.modelName);
+      expect(service.ignoredStoredModelName()).toBeUndefined();
+    });
+
+    it('update() rejects a foreign model name even when the catalog lists it', async () => {
+      const wronglyListingCatalog = new FakeModelCatalog(['claude-haiku-5-5', 'qwen3:4b-instruct']);
+      const fieldErrors = await captureFieldErrors(
+        createService(wronglyListingCatalog).update({ ...VALID_SUBMISSION, modelName: 'claude-haiku-5-5' }),
+      );
+      expect(fieldErrors).toEqual({ modelName: SETTINGS_FIELD_ERRORS.modelNotInstalled });
+      expect(repository.loadAll()).toEqual({});
+    });
+
+    it('ignoredStoredModelName is undefined when nothing is stored', () => {
+      expect(createService().ignoredStoredModelName()).toBeUndefined();
+    });
   });
 });

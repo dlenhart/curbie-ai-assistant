@@ -25,7 +25,7 @@ boot_smoke() {
   local data_dir server_pid status
   data_dir="$(mktemp -d -t curbie-check-data)"
   touch "$data_dir/.curbie-data-dir"
-  CURBIE_DATA_DIR="$data_dir" CURBIE_HTTP_PORT="$port" node dist/main.js &
+  env -u CURBIE_MODEL CURBIE_MODEL_PROVIDER=anthropic ANTHROPIC_API_KEY=curbie-check-placeholder CURBIE_DATA_DIR="$data_dir" CURBIE_HTTP_PORT="$port" node dist/main.js &
   server_pid=$!
   status=1
   for _ in $(seq 1 30); do

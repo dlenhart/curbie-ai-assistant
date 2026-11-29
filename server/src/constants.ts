@@ -9,7 +9,11 @@ export const TOOL_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
 export const DEFAULT_HTTP_HOST = '127.0.0.1';
 export const DEFAULT_HTTP_PORT = 3000;
 export const DEFAULT_OLLAMA_BASE_URL = 'http://127.0.0.1:11434';
-export const DEFAULT_MODEL_NAME = 'qwen3:4b-instruct';
+export const DEFAULT_OLLAMA_MODEL_NAME = 'qwen3:4b-instruct';
+export const MODEL_PROVIDERS = ['anthropic', 'ollama'] as const;
+export const DEFAULT_MODEL_PROVIDER = 'anthropic';
+export const CLAUDE_MODEL_NAMES = ['claude-haiku-5-5'] as const;
+export const DEFAULT_ANTHROPIC_MODEL_NAME = 'claude-haiku-5-5';
 export const DEFAULT_HISTORY_MESSAGE_LIMIT = 10;
 export const MAX_HISTORY_MESSAGE_LIMIT = 100;
 export const DEFAULT_MAX_TOOL_ROUNDS = 4;
@@ -140,8 +144,8 @@ export const DEFAULT_UNITS = 'imperial';
 
 export const SETTINGS_FIELD_ERRORS = {
   modelRequired: 'Choose a model.',
-  modelNotInstalled: "That model isn't installed in Ollama.",
-  modelCatalogUnavailable: "Couldn't reach Ollama to check which models are installed, so the model wasn't changed.",
+  modelNotInstalled: "That model isn't available.",
+  modelCatalogUnavailable: "Couldn't reach the model service to check which models are available, so the model wasn't changed.",
   timeZoneInvalid: 'Choose a time zone from the list.',
   unitsInvalid: 'Choose imperial or metric.',
 } as const;
@@ -160,6 +164,7 @@ export const RECIPE_REPOSITORY = Symbol('RECIPE_REPOSITORY');
 export const SETTINGS = Symbol('SETTINGS');
 export const MODEL_CATALOG = Symbol('MODEL_CATALOG');
 export const MODEL_LOADER = Symbol('MODEL_LOADER');
+export const MODEL_ADAPTERS = Symbol('MODEL_ADAPTERS');
 export const SUPPORTED_TIME_ZONES = Symbol('SUPPORTED_TIME_ZONES');
 
 export const OLLAMA_DEFAULT_TIMEOUT_MILLISECONDS = 180_000;
@@ -167,6 +172,13 @@ export const OLLAMA_CATALOG_TIMEOUT_MILLISECONDS = 3_000;
 export const OLLAMA_MODEL_LOAD_TIMEOUT_MILLISECONDS = 600_000;
 export const OLLAMA_CONTEXT_WINDOW_TOKENS = 8192;
 export const OLLAMA_MAX_OUTPUT_TOKENS = 512;
+
+export const ANTHROPIC_MAX_OUTPUT_TOKENS = 4096;
+export const ANTHROPIC_TIMEOUT_MILLISECONDS = 30_000;
+export const ANTHROPIC_MAX_RETRIES = 2;
+export const ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
+export const ANTHROPIC_EFFORT = 'low';
+export const EMPTY_ASSISTANT_REPLY_PLACEHOLDER = '(empty reply)';
 
 export const HONESTY_RULES: readonly string[] = [
   'You are Curbie, a small self-hosted assistant. Being accurate matters more than pleasing the user.',
@@ -319,6 +331,10 @@ export const RECIPE_ITEM_PATTERN = /^-\s+(.*)$/;
 export const RECIPE_PHOTO_EXTENSIONS: readonly string[] = ['.heic', '.heif', '.jpg', '.jpeg', '.png'];
 export const INBOX_NUMBERED_PAGE_PATTERN = /^(.+)-([1-9])$/;
 
+export const CHAT_ERROR_MESSAGES = {
+  modelRefused: "Curbie can't help with that one.",
+} as const;
+
 export const SCAN_PROBLEM_MESSAGES = {
   unsupported: 'This file type is not supported. Use HEIC, JPG, or PNG photos.',
   badNumbering: 'The page numbers must run 1, 2, 3 with none missing.',
@@ -329,6 +345,7 @@ export const SCAN_PROBLEM_MESSAGES = {
   ocrUnavailable: 'OCR helper not built. Run scripts/build-ocr.sh.',
   ocrFailed: 'The text could not be read from this photo.',
   modelUnavailable: "The model isn't responding.",
+  modelRefused: 'The model declined to read this card.',
   saveFailed: "Couldn't save this recipe. Its photos were moved to originals/recipes; nothing was deleted.",
 } as const;
 

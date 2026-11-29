@@ -4,6 +4,17 @@ const repositoryRoot = path.resolve(__dirname, '..');
 const distDirectory = path.join(repositoryRoot, 'server', 'dist');
 const skillsDirectory = path.join(repositoryRoot, 'skills');
 
+const serverDirectory = path.join(repositoryRoot, 'server');
+const anthropicSdkModule = require(path.join(serverDirectory, 'node_modules', '@anthropic-ai/sdk'));
+const Anthropic = anthropicSdkModule.default || anthropicSdkModule;
+
+const { AnthropicModelAdapter } = require(path.join(distDirectory, 'adapters/model/anthropic-model.adapter'));
+const {
+  ANTHROPIC_MAX_RETRIES,
+  ANTHROPIC_TIMEOUT_MILLISECONDS,
+  DEFAULT_ANTHROPIC_MODEL_NAME,
+  DEFAULT_OLLAMA_MODEL_NAME,
+} = require(path.join(distDirectory, 'constants'));
 const { OllamaModelAdapter } = require(path.join(distDirectory, 'adapters/model/ollama-model.adapter'));
 const { OllamaModelLoader } = require(path.join(distDirectory, 'adapters/model/ollama-model.loader'));
 const { ModelLoadingDecorator } = require(path.join(distDirectory, 'core/model/model-loading.decorator'));
@@ -15,12 +26,17 @@ const { loadSkillDocuments } = require(path.join(distDirectory, 'adapters/skills
 
 const USAGE = `Usage: node diagnostics/model-contract.diagnostic.js [model] [think] [repetitions]
 
-Sends the Phase 1 contract questions through Curbie's real orchestrator and Ollama
-adapter, and prints one JSON record per question with every model call's timing,
-token counts, and thinking output.
+Sends the Phase 1 contract questions through Curbie's real orchestrator and model
+adapter, and prints one JSON record per question with every model call's timing
+and token counts.
 
-  model         Ollama model tag (default: qwen3:4b-instruct)
-  think         default | on | off. "default" sends no think field (default: default)
+Provider is chosen by CURBIE_MODEL_PROVIDER: "anthropic" (default) or "ollama".
+  anthropic     Claude through the Anthropic API. Needs ANTHROPIC_API_KEY. A run
+                costs a few cents.
+  ollama        A local Ollama server (OLLAMA_BASE_URL, default http://127.0.0.1:11434).
+
+  model         Model name (default: claude-haiku-5-5 for anthropic, qwen3:4b-instruct for ollama)
+  think         default | on | off. Ollama only; "default" sends no think field (default: default)
   repetitions   how many times to ask each question (default: 1)
 
 Run "npm run build" in server/ first; this reads server/dist.`;
@@ -35,13 +51,21 @@ const OLLAMA_BASE_URL = (process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434'
 const REQUEST_TIMEOUT_MILLISECONDS = 300_000;
 const PREVIEW_LENGTH = 300;
 const THINK_SETTINGS = new Set(['default', 'on', 'off']);
+const PROVIDERS = new Set(['anthropic', 'ollama']);
 
-function parseArguments(argumentList) {
+function readProvider() {
+  const provider = process.env.CURBIE_MODEL_PROVIDER || 'anthropic';
+  if (!PROVIDERS.has(provider)) throw new Error(`CURBIE_MODEL_PROVIDER must be anthropic or ollama, not "${provider}".`);
+  return provider;
+}
+
+function parseArguments(argumentList, provider) {
   if (argumentList.includes('-h') || argumentList.includes('--help')) {
     console.log(USAGE);
     process.exit(0);
   }
-  const [modelName = 'qwen3:4b-instruct', thinkSetting = 'default', repetitionText = '1'] = argumentList;
+  const defaultModelName = provider === 'anthropic' ? DEFAULT_ANTHROPIC_MODEL_NAME : DEFAULT_OLLAMA_MODEL_NAME;
+  const [modelName = defaultModelName, thinkSetting = 'default', repetitionText = '1'] = argumentList;
   const repetitions = Number(repetitionText);
   if (!THINK_SETTINGS.has(thinkSetting)) throw new Error(`think must be default, on, or off, not "${thinkSetting}".`);
   if (!Number.isInteger(repetitions) || repetitions < 1) throw new Error(`repetitions must be a positive integer, not "${repetitionText}".`);
@@ -78,6 +102,55 @@ function createRecordingFetch(thinkSetting, callLog) {
   };
 }
 
+function createRecordingMessagesCreate(client, callLog) {
+  return async (params) => {
+    const startedAt = Date.now();
+    const message = await client.messages.create(params);
+    const usage = message.usage || {};
+    callLog.push({
+      phase: params.output_config && params.output_config.format ? 'finalize' : 'tools',
+      seconds: (Date.now() - startedAt) / 1000,
+      inputTokens: usage.input_tokens,
+      outputTokens: usage.output_tokens,
+      cacheReadInputTokens: usage.cache_read_input_tokens,
+      stopReason: message.stop_reason,
+      toolCalls: message.content.filter((block) => block.type === 'tool_use').map((block) => block.name),
+      contentPreview: message.content
+        .filter((block) => block.type === 'text')
+        .map((block) => block.text)
+        .join('')
+        .slice(0, PREVIEW_LENGTH),
+    });
+    return message;
+  };
+}
+
+function createAnthropicClient() {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) throw new Error('ANTHROPIC_API_KEY is not set. Set it, or run with CURBIE_MODEL_PROVIDER=ollama.');
+  return new Anthropic({ apiKey, timeout: ANTHROPIC_TIMEOUT_MILLISECONDS, maxRetries: ANTHROPIC_MAX_RETRIES });
+}
+
+function createAnthropicModel(callLog) {
+  const client = createAnthropicClient();
+  return new AnthropicModelAdapter({ messagesCreate: createRecordingMessagesCreate(client, callLog) });
+}
+
+function createOllamaModel(thinkSetting, callLog) {
+  return new ModelLoadingDecorator(
+    new OllamaModelLoader({
+      baseUrl: OLLAMA_BASE_URL,
+      getFunction: (url, init) => fetch(url, init),
+      postFunction: (url, init) => fetch(url, init),
+    }),
+    new OllamaModelAdapter({
+      baseUrl: OLLAMA_BASE_URL,
+      fetchFunction: createRecordingFetch(thinkSetting, callLog),
+      timeoutMilliseconds: REQUEST_TIMEOUT_MILLISECONDS,
+    }),
+  );
+}
+
 function parseJsonOrEmpty(text) {
   try {
     return JSON.parse(text);
@@ -91,7 +164,7 @@ function createSettingsReader(modelName) {
   return { current: () => settings };
 }
 
-function createOrchestrator(modelName, fetchFunction) {
+function createOrchestrator(modelName, model) {
   let idCounter = 0;
   const idGenerator = { next: (prefix) => `${prefix}_${++idCounter}` };
   const settings = createSettingsReader(modelName);
@@ -101,18 +174,7 @@ function createOrchestrator(modelName, fetchFunction) {
   });
   const toolRegistry = buildToolRegistry(loadSkillDocuments(skillsDirectory), skillAdapters, idGenerator);
   return new ConversationOrchestrator({
-    model: new ModelLoadingDecorator(
-      new OllamaModelLoader({
-        baseUrl: OLLAMA_BASE_URL,
-        getFunction: (url, init) => fetch(url, init),
-        postFunction: (url, init) => fetch(url, init),
-      }),
-      new OllamaModelAdapter({
-        baseUrl: OLLAMA_BASE_URL,
-        fetchFunction,
-        timeoutMilliseconds: REQUEST_TIMEOUT_MILLISECONDS,
-      }),
-    ),
+    model,
     toolRegistry,
     transcripts: { ensureConversation() {}, recentMessages: () => [], appendMessage() {} },
     clock: { now: () => new Date() },
@@ -134,9 +196,11 @@ async function askQuestion(orchestrator, question, conversationId) {
 }
 
 async function main() {
-  const { modelName, thinkSetting, repetitions } = parseArguments(process.argv.slice(2));
+  const provider = readProvider();
+  const { modelName, thinkSetting, repetitions } = parseArguments(process.argv.slice(2), provider);
   const callLog = [];
-  const orchestrator = createOrchestrator(modelName, createRecordingFetch(thinkSetting, callLog));
+  const model = provider === 'anthropic' ? createAnthropicModel(callLog) : createOllamaModel(thinkSetting, callLog);
+  const orchestrator = createOrchestrator(modelName, model);
 
   for (let repetition = 1; repetition <= repetitions; repetition++) {
     for (const [questionIndex, question] of QUESTIONS.entries()) {
@@ -146,6 +210,7 @@ async function main() {
       console.log(
         JSON.stringify(
           {
+            provider,
             model: modelName,
             think: thinkSetting,
             repetition,

@@ -13,6 +13,10 @@ const PURE_PACKAGES_ALLOWED_IN_CORE = new Set(['ajv', 'gray-matter']);
 
 const PROCESS_SPAWNING_MODULES = new Set(['child_process', 'node:child_process']);
 
+const ANTHROPIC_SDK_PACKAGE = '@anthropic-ai/sdk';
+
+const ANTHROPIC_SDK_ALLOWED_DIRECTORY = join(SOURCE_ROOT, 'adapters', 'model');
+
 const FILES_ALLOWED_TO_SPAWN_PROCESSES = new Set<string>(['adapters/ocr/vision-ocr.invoker.ts']);
 
 function listFilesWithExtension(directory: string, extension: string): string[] {
@@ -259,6 +263,18 @@ describe('architecture rules', () => {
       if (isSpawning && !FILES_ALLOWED_TO_SPAWN_PROCESSES.has(relativeToSource(file))) {
         violations.push(relativeToSource(file));
       }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it('imports the Anthropic SDK only under adapters/model', () => {
+    const violations: string[] = [];
+    for (const file of listTypeScriptFiles(SOURCE_ROOT)) {
+      if (file === THIS_FILE) continue;
+      const isImportingSdk = findImportSpecifiers(readFileSync(file, 'utf8')).some(
+        (specifier) => packageNameOf(specifier) === ANTHROPIC_SDK_PACKAGE,
+      );
+      if (isImportingSdk && !file.startsWith(ANTHROPIC_SDK_ALLOWED_DIRECTORY + sep)) violations.push(relativeToSource(file));
     }
     expect(violations).toEqual([]);
   });

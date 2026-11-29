@@ -1,9 +1,10 @@
 import type { IncomingMessage } from 'node:http';
 import { Inject, Logger } from '@nestjs/common';
 import { MessageBody, SubscribeMessage, WebSocketGateway, type WsResponse } from '@nestjs/websockets';
-import { GENERATION_QUEUE, ORCHESTRATOR, OWNER_USER_ID } from '../../constants';
+import { CHAT_ERROR_MESSAGES, GENERATION_QUEUE, ORCHESTRATOR, OWNER_USER_ID } from '../../constants';
 import type { ConversationOrchestrator } from '../../core/conversation/conversation.orchestrator';
 import type { AssistantReply } from '../../core/conversation/interfaces/assistant-reply.interface';
+import { ModelRefusedError } from '../../core/model/errors/model-refused.error';
 import { ModelUnavailableError } from '../../core/model/errors/model-unavailable.error';
 import type { SerialTaskQueue } from '../../core/shared/serial-task.queue';
 import type { ChatErrorPayload } from './interfaces/chat-error-payload.interface';
@@ -39,6 +40,10 @@ export class ChatGateway {
       );
       return { event: 'assistant_reply', data: reply };
     } catch (error) {
+      if (error instanceof ModelRefusedError) {
+        this.logger.warn(error.message);
+        return { event: 'chat_error', data: { message: CHAT_ERROR_MESSAGES.modelRefused } };
+      }
       if (error instanceof ModelUnavailableError) {
         this.logger.warn(error.message);
         return { event: 'chat_error', data: { message: `The model isn't responding: ${error.message}` } };

@@ -12,19 +12,20 @@ scripts/install.sh --check     # report only; never prompts or installs
 scripts/install.sh --dry-run   # asks every question, but prints the command each "yes" would run instead of running it
 ```
 
-It covers the platform, Xcode Command Line Tools, Homebrew, Node (≥ 20.19, offers `node@24`), Ollama (installed and responding; offers to start Curbie's Ollama service if it's set up), model storage (the service keeps models on the USB drive, §1.3a), the `qwen3:4b-instruct` and coding models, the data directory (exists, writable, on `/Volumes`, marker file, free space; reads `CURBIE_DATA_DIR` or asks), and system sleep (only changed if you confirm this is the always-on host). Later-phase items such as mkcert are reported, not installed. Knowledge downloads (§4) and accounts (§1.6) stay manual.
+It covers the platform, Xcode Command Line Tools, Homebrew, Node (≥ 20.19, offers `node@24`), Ollama (optional, `ollama` mode only; installed and responding; offers to start Curbie's Ollama service if it's set up), model storage (the service keeps models on the USB drive, §1.3a), the `qwen3:4b-instruct` and coding models, the data directory (exists, writable, on `/Volumes`, marker file, free space; reads `CURBIE_DATA_DIR` or asks), and system sleep (only changed if you confirm this is the always-on host). Later-phase items such as mkcert are reported, not installed. It does not check for the Anthropic API key; get and set that yourself (§1.5c). Knowledge downloads (§4) and accounts (§1.6) stay manual.
 
 ## 1. Host: Mac M1 (16 GB)
 
-### 1.1 Required for Phase 1
+### 1.1 Required
 
 | Item | Install | Notes |
 |---|---|---|
 | Xcode Command Line Tools | `xcode-select --install` | Provides git, a C/C++ compiler (only needed if `better-sqlite3` can't fetch a prebuilt binary), and `swiftc` for the OCR helper later. Full Xcode should not be required. |
 | Homebrew | https://brew.sh | Optional, but the easiest way to install and update everything below. |
 | Node.js 24 LTS (includes npm) | `brew install node@24` or a version manager (fnm, nvm) | The plan requires Node ≥ 20.19 and targets 24 on the M1. |
-| Ollama | Mac app from https://ollama.com, or `brew install ollama` | Runs as a background service on `http://127.0.0.1:11434`. Kept alive under launchd (§4.8). |
-| Qwen general model | `ollama pull qwen3:4b-instruct` | About 2.5 GB. The default since 2026-11-15 (design §4.5); overridable with `CURBIE_MODEL`. |
+| Anthropic API key | See §1.5c | Needed in the default `anthropic` mode (Phase 1-B, design §4.5). |
+| Ollama (optional) | Mac app from https://ollama.com, or `brew install ollama` | Needed only for `CURBIE_MODEL_PROVIDER=ollama`. Runs as a background service on `http://127.0.0.1:11434`. Kept alive under launchd (§4.8). |
+| Qwen general model (optional) | `ollama pull qwen3:4b-instruct` | `ollama` mode only. About 2.5 GB. The Ollama default since 2026-11-15 (design §4.5); overridable with `CURBIE_MODEL`. |
 | Qwen baseline model (optional) | `ollama pull qwen3:8b` | About 5 GB. A thinking-mode model kept for comparisons (design §7.1); too slow to be the default. |
 
 **No separate install needed:**
@@ -117,8 +118,10 @@ How it behaves:
 | Variable | Required | Default | Notes |
 |---|---|---|---|
 | `CURBIE_DATA_DIR` | Yes | — | Absolute path to the data dir on the USB drive. |
-| `CURBIE_MODEL` | No | `qwen3:4b-instruct` | Ollama model tag. Since Phase 2 this is only the default: a model chosen on the Settings page (Manage → Settings) overrides it. |
-| `OLLAMA_BASE_URL` | No | `http://127.0.0.1:11434` | |
+| `CURBIE_MODEL_PROVIDER` | No | `anthropic` | `anthropic` or `ollama`; anything else refuses startup. |
+| `ANTHROPIC_API_KEY` | Yes in `anthropic` mode | — | Your Console API key (§1.5c). A blank value refuses startup. Never logged. |
+| `CURBIE_MODEL` | No | `claude-haiku-5-5` (`anthropic`), `qwen3:4b-instruct` (`ollama`) | The default depends on the provider. In `anthropic` mode a model outside the Claude list refuses startup, and in `ollama` mode a Claude model name does. Since Phase 2 this is only the default: a model chosen on the Settings page (Manage → Settings) overrides it. A stored model from the other provider is ignored (design §4.5). |
+| `OLLAMA_BASE_URL` | No | `http://127.0.0.1:11434` | `ollama` mode only. |
 | `CURBIE_HTTP_HOST` | No | `127.0.0.1` | An IP address or `localhost`. Set `0.0.0.0` to serve the home network (§1.5a). No auth, by decision (design §5.3). |
 | `CURBIE_HTTP_PORT` | No | `3000` | |
 | `CURBIE_SKILLS_DIR` | No | repo `skills/` | |
@@ -126,14 +129,14 @@ How it behaves:
 | `CURBIE_MAX_TOOL_ROUNDS` | No | `4` | 1–10. |
 | `CURBIE_OCR_BINARY` | No | `ocr/bin/curbie-ocr` | Path to the built OCR helper (§1.5b). If it is missing the server still starts, and recipe scans report that the helper isn't built. |
 
-### 1.5 First run (Phase 1)
+### 1.5 First run
 
 ```bash
-scripts/ollama-service.sh start
-ollama pull qwen3:4b-instruct
 cd server && npm ci && npm run build
-CURBIE_DATA_DIR=/Volumes/<usb-drive>/curbie npm start
+ANTHROPIC_API_KEY=<your key> CURBIE_DATA_DIR=/Volumes/<usb-drive>/curbie npm start
 ```
+
+For the local model instead, start Ollama and pull the model first (`scripts/ollama-service.sh start`, `ollama pull qwen3:4b-instruct`), then run with `CURBIE_MODEL_PROVIDER=ollama` and no key.
 
 Then open `http://127.0.0.1:3000`. The live verification checklist is in the Phase 1 plan, Task 12 Step 7. Running under launchd (start at boot, wait for the USB drive, restart on crash) comes in a later phase.
 
@@ -158,6 +161,19 @@ Open the page by IP, `localhost`, or `127.0.0.1`. Curbie refuses requests addres
    - Several pages of one recipe: `texas-sheet-cake-1.heic`, `texas-sheet-cake-2.heic`. Only a trailing `-1` to `-9` counts as a page number, so `grandmas-cake-1950.heic` is a single-photo recipe.
    - A group with bad numbering (`pie-2.heic` with no `-1`, a duplicate number, a gap, or the same name used bare and numbered) stays in the inbox and is listed with the reason. Rename the files and scan again.
    - Imported photos move to `<data dir>/originals/recipes/<id>/`. Discarded recipes' photos move to `<data dir>/discarded/<id>/`. Photos are never deleted.
+
+### 1.5c Anthropic account and API key (Phase 1-B)
+
+Curbie's default model is Claude Haiku through the Anthropic API. You need a key, and a few minutes in the Console.
+
+1. **Create an account at the Claude Console** (https://platform.claude.com). It is separate from a claude.ai Pro subscription: a Pro plan doesn't include API credit.
+2. **Add a payment method and buy prepaid credit** in the Console. Leave auto-reload off, so spending can never exceed what you bought. Household use is estimated at about a dollar a month.
+3. **Optionally set a monthly spend limit** (in the Console's limits settings).
+4. **Create an API key used only by Curbie** (on the Console's API keys page). Name it for Curbie so it can be revoked on its own. The key is shown once; copy it then.
+5. **Set it in the M1's environment, outside the repo.** For a one-off run, `ANTHROPIC_API_KEY=<key> CURBIE_DATA_DIR=... npm start`; for every run, export it from your shell profile in your home directory. Never put it in a file inside the repo, and don't commit it. Running Curbie as a service is a later phase.
+6. If the key leaks, revoke it in the Console and create another.
+
+Without a key, the server refuses to start in `anthropic` mode and names `ANTHROPIC_API_KEY`. Questions, sources and recipe text are sent to Anthropic in this mode (design §5.8); `CURBIE_MODEL_PROVIDER=ollama` keeps everything local.
 
 ### 1.6 Accounts and API keys (later phases)
 

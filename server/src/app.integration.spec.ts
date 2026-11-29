@@ -7,6 +7,10 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import WebSocket from 'ws';
+import { Logger } from '@nestjs/common';
+import { openDatabase } from './adapters/persistence/database.factory';
+import { SqliteSettingsRepository } from './adapters/persistence/sqlite-settings.repository';
+import { AnthropicModelAdapter } from './adapters/model/anthropic-model.adapter';
 import { ScriptedOcrInvoker } from './adapters/ocr/testing/scripted-ocr.invoker';
 import { DataDirectoryUnavailableError } from './adapters/persistence/errors/data-directory-unavailable.error';
 import { configureApp } from './adapters/web/app.configurator';
@@ -22,10 +26,12 @@ import {
   RECIPE_PAGE_MESSAGES,
   RECIPE_PROBLEM_MESSAGES,
   RECIPE_SCANNER,
+  SETTINGS,
   SETTINGS_REPOSITORY,
 } from './constants';
 import type { RecognizedLine } from './core/recipes/interfaces/recognized-line.interface';
 import type { RecipeInboxScanner } from './core/recipes/recipe-inbox.scanner';
+import type { HouseholdSettingsService } from './core/settings/household-settings.service';
 import type { SettingsRepository } from './core/settings/interfaces/settings-repository.interface';
 import { ModelUnavailableError } from './core/model/errors/model-unavailable.error';
 import type { ModelResponse } from './core/model/interfaces/model-response.interface';
@@ -52,7 +58,7 @@ describe('Curbie app (integration)', () => {
       .overrideProvider(CONFIG)
       .useValue(
         parseConfig(
-          { CURBIE_DATA_DIR: directory, CURBIE_SKILLS_DIR: REPOSITORY_SKILLS_DIRECTORY },
+          { CURBIE_DATA_DIR: directory, CURBIE_MODEL_PROVIDER: 'ollama', CURBIE_SKILLS_DIR: REPOSITORY_SKILLS_DIRECTORY },
           { skillsDirectory: REPOSITORY_SKILLS_DIRECTORY, ocrBinaryPath: '/nonexistent/curbie-ocr' },
         ),
       )
@@ -254,7 +260,7 @@ describe('Curbie app (integration)', () => {
       await startApp([], new FakeModelCatalog(new ModelUnavailableError('ECONNREFUSED')));
       const response = await request(app!.getHttpServer()).get('/manage/settings');
       expect(response.status).toBe(200);
-      expect(response.text).toContain("Couldn't reach Ollama");
+      expect(response.text).toContain("Couldn't reach the model service");
       expect(response.text).toContain('<option value="qwen3:4b-instruct" selected>');
     });
 
@@ -700,5 +706,66 @@ describe('Curbie app (integration)', () => {
     modelCatalog = new FakeModelCatalog([]);
     modelLoader = new RecordingModelLoader();
     await expect(testingModule(dataDirectory).compile()).rejects.toThrow(DataDirectoryUnavailableError);
+  });
+
+  it('wires the Claude adapters by default', async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(CONFIG)
+      .useValue(
+        parseConfig(
+          { CURBIE_DATA_DIR: dataDirectory, ANTHROPIC_API_KEY: 'placeholder-key', CURBIE_SKILLS_DIR: REPOSITORY_SKILLS_DIRECTORY },
+          { skillsDirectory: REPOSITORY_SKILLS_DIRECTORY, ocrBinaryPath: '/nonexistent/curbie-ocr' },
+        ),
+      )
+      .overrideProvider(OCR)
+      .useValue(new ScriptedOcrInvoker(ocrResponses))
+      .compile();
+    app = moduleRef.createNestApplication<NestExpressApplication>();
+
+    expect(moduleRef.get(MODEL)).toBeInstanceOf(AnthropicModelAdapter);
+    expect(await moduleRef.get(MODEL_CATALOG).listInstalledModelNames()).toEqual(['claude-haiku-5-5']);
+  });
+
+  it('ignores a stored Ollama model in Claude mode, warns once without the key, and chats with the default', async () => {
+    const database = openDatabase(dataDirectory);
+    new SqliteSettingsRepository(database).saveAll({ modelName: 'qwen3:4b-instruct' }, '2026-11-15T12:00:00.000Z');
+    database.close();
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    model = new ScriptedModel([textResponse(''), answerResponse({ category: 'conversational', text: 'Hi.', sourceIds: [], quotes: [] })]);
+    try {
+      const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+        .overrideProvider(CONFIG)
+        .useValue(
+          parseConfig(
+            { CURBIE_DATA_DIR: dataDirectory, ANTHROPIC_API_KEY: 'placeholder-key', CURBIE_SKILLS_DIR: REPOSITORY_SKILLS_DIRECTORY },
+            { skillsDirectory: REPOSITORY_SKILLS_DIRECTORY, ocrBinaryPath: '/nonexistent/curbie-ocr' },
+          ),
+        )
+        .overrideProvider(MODEL)
+        .useValue(model)
+        .overrideProvider(ID_GENERATOR)
+        .useValue(new SequentialIdGenerator())
+        .overrideProvider(OCR)
+        .useValue(new ScriptedOcrInvoker(ocrResponses))
+        .compile();
+      app = moduleRef.createNestApplication<NestExpressApplication>();
+      configureApp(app);
+      await app.listen(0, '127.0.0.1');
+      const { port } = app.getHttpServer().address() as AddressInfo;
+      serverAddress = `127.0.0.1:${port}`;
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      const text = String(warn.mock.calls[0][0]);
+      expect(text).toContain('qwen3:4b-instruct');
+      expect(text).toContain("isn't an anthropic model");
+      expect(text).toContain('claude-haiku-5-5');
+      expect(text).not.toContain('placeholder-key');
+      expect(moduleRef.get<HouseholdSettingsService>(SETTINGS).current().modelName).toBe('claude-haiku-5-5');
+
+      await sendOverWebSocket({ event: 'user_message', data: { conversationId: 'conv_test', text: 'hi' } });
+      expect(model.receivedRequests[0].modelName).toBe('claude-haiku-5-5');
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

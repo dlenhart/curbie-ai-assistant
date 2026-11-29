@@ -1,4 +1,5 @@
 import { SCAN_PROBLEM_MESSAGES } from '../../constants';
+import { ModelRefusedError } from '../model/errors/model-refused.error';
 import { ModelUnavailableError } from '../model/errors/model-unavailable.error';
 import { FakeRecipeFileStore } from '../testing/fake-recipe-file.store';
 import { FixedClock } from '../testing/fixed.clock';
@@ -158,6 +159,20 @@ describe('RecipeInboxScanner', () => {
     ]);
     expect(files.abandonedRecipeIds).toEqual(['recipe_1', 'recipe_2']);
     expect(repository.latestScanReport()).toEqual(report);
+  });
+
+  it('reports modelRefused for the refused group and still saves the other draft', async () => {
+    const { scanner, repository } = build({
+      inbox: { 'Apple.jpg': 'h1', 'Zebra.jpg': 'h2' },
+      ocr: { 'Apple.jpg': recognized('Apple', 'a', 'b'), 'Zebra.jpg': recognized('Zebra', 'x', 'y') },
+      modelResponses: [new ModelRefusedError('refused'), answerResponse(goodLabels)],
+    });
+
+    const report = await runScan(scanner);
+
+    expect(report.importedCount).toBe(1);
+    expect(report.problems).toEqual([{ subject: 'Apple', reason: SCAN_PROBLEM_MESSAGES.modelRefused }]);
+    expect(repository.listSummaries()).toHaveLength(1);
   });
 
   it('reports ocrUnavailable when the helper is missing, and noText for a blank card', async () => {

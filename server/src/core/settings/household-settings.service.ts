@@ -31,8 +31,9 @@ export class HouseholdSettingsService implements HouseholdSettingsReader {
   readForEditing(): EditableSettings {
     const stored = this.dependencies.repository.loadAll();
     const { defaults } = this.dependencies;
+    const belongingStoredModelName = this.belongingModelName(stored.modelName);
     const candidate = {
-      modelName: stored.modelName ?? defaults.modelName,
+      modelName: belongingStoredModelName ?? defaults.modelName,
       timeZone: stored.timeZone ?? defaults.timeZone,
       units: stored.units ?? defaults.units,
     };
@@ -43,6 +44,12 @@ export class HouseholdSettingsService implements HouseholdSettingsReader {
       units: fieldErrors.units === undefined ? (candidate.units as Units) : defaults.units,
     };
     return { settings, fieldErrors };
+  }
+
+  ignoredStoredModelName(): string | undefined {
+    const storedModelName = this.dependencies.repository.loadAll().modelName;
+    if (storedModelName === undefined || storedModelName.trim() === '') return undefined;
+    return this.dependencies.modelPolicy.belongsToProvider(storedModelName) ? undefined : storedModelName;
   }
 
   async update(submission: Readonly<Record<string, unknown>>): Promise<HouseholdSettings> {
@@ -79,6 +86,9 @@ export class HouseholdSettingsService implements HouseholdSettingsReader {
       return { isAccepted: false, error: SETTINGS_FIELD_ERRORS.modelRequired };
     }
     const modelName = submitted.trim();
+    if (!this.dependencies.modelPolicy.belongsToProvider(modelName)) {
+      return { isAccepted: false, error: SETTINGS_FIELD_ERRORS.modelNotInstalled };
+    }
     const currentModelName = this.readForEditing().settings.modelName;
     if (modelName === currentModelName) return { isAccepted: true, modelName: currentModelName };
 
@@ -94,6 +104,11 @@ export class HouseholdSettingsService implements HouseholdSettingsReader {
     const installedName = installedModelNames.find((name) => name === modelName);
     if (installedName === undefined) return { isAccepted: false, error: SETTINGS_FIELD_ERRORS.modelNotInstalled };
     return { isAccepted: true, modelName: installedName };
+  }
+
+  private belongingModelName(storedModelName: string | undefined): string | undefined {
+    if (storedModelName === undefined) return undefined;
+    return this.dependencies.modelPolicy.belongsToProvider(storedModelName) ? storedModelName : undefined;
   }
 
   private matchTimeZone(submitted: unknown): string | undefined {

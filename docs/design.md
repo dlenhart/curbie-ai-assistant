@@ -1,10 +1,10 @@
 # Curbie — Design Document
 
-> Status: **Draft / planning.** This captures decisions made so far. Nothing is implemented yet.
+> Status: **Draft, partly built.** Phases 1, 2 and 3 are committed; Phase 1-B (Haiku) is built on its branch with the live check pending. Later phases are still planned.
 
 ## 1. Vision
 
-Curbie is a small, lightweight, self-hosted AI assistant running on a local model (Qwen). It answers questions and performs simple actions using **only the sources and skills we provide it**, and it is upfront when it doesn't know something.
+Curbie is a small, lightweight, self-hosted AI assistant. Since 2026-11-29 its default model is Claude Haiku 5.5 through the Anthropic API, with a local Qwen model (via Ollama) kept behind a startup switch (§4.5). The app, its data and its UI stay on the home machine; questions, sources and recipe text go to Anthropic, so Curbie needs the internet to answer in the default mode. It answers questions and performs simple actions using **only the sources and skills we provide it**, and it is upfront when it doesn't know something.
 
 ### Guiding principles
 
@@ -18,7 +18,7 @@ Curbie is a small, lightweight, self-hosted AI assistant running on a local mode
 
 | Role | Device | Notes |
 |---|---|---|
-| Host | Mac M1, 16 GB RAM, always on | Runs everything: model, backend, skills, scheduler, memory, Wikipedia index |
+| Host | Mac M1, 16 GB RAM, always on | Runs everything except the default model: backend, skills, scheduler, memory, Wikipedia index. The model runs locally only in `ollama` mode (§4.5). |
 | Thin client (future) | Raspberry Pi | Browser to the web UI now; voice daemon later. Never runs the model. |
 | Not used | 2013 Mac Pro, 32 GB, dual FirePro D500 (3 GB each), Bazzite Linux | Considered as a remote model host and dropped (2026-10-06). The CPU lacks AVX2, and the GPUs likely can't be used (GCN 1.0, no ROCm), so CPU-only inference would be slower than the M1 running the same 4B model. |
 
@@ -32,7 +32,7 @@ Curbie is a small, lightweight, self-hosted AI assistant running on a local mode
 |---|---|
 | Backend / core engine | **NestJS** (TypeScript) |
 | Web UI | **Handlebars** templates served by NestJS, plus a small hand-rolled client script (WebSocket for messages, streaming replies, push alerts). No frontend framework. |
-| Model runtime | **Ollama**, running **Qwen3 4B** (4-bit, ~2.5 GB) by default on the M1 (§4.5). Qwen3 8B (~5 GB) is the comparison baseline. |
+| Model runtime | **Claude Haiku 5.5 through the Anthropic API** by default (§4.5). **Ollama** running **Qwen3 4B** (4-bit, ~2.5 GB) on the M1 is the optional local path; Qwen3 8B (~5 GB) was its comparison baseline. |
 | Embeddings | Served by Ollama (embedding model, TBD) |
 | Storage | **SQLite** (conversation history, timers, search indexes via FTS5) |
 | Long-term facts | **Markdown** file |
@@ -60,7 +60,7 @@ Five layers. Dependencies point inward toward the core, and the core depends onl
 ┌──────▼───────┐  ┌───────▼────────┐  ┌──────▼────────────┐
 │ 3. Capabil-  │  │ 4. Memory      │  │ 5. Model runtime  │
 │    ities     │  │  SQLite trans- │  │  (driven adapter) │
-│  Lookup      │  │  cripts +      │  │  Ollama / Qwen    │
+│  Lookup      │  │  cripts +      │  │  Anthropic Haiku  │
 │  skills,     │  │  markdown      │  │                   │
 │  action      │  │  facts         │  │                   │
 │  skills,     │  │                │  │                   │
@@ -303,6 +303,18 @@ Rules:
 - **Retrieval, not dumping.** Each turn retrieves only the relevant memories, because full history won't fit in a small model's context.
 
 ### 4.5 Model runtime
+
+**Default: Claude Haiku 5.5 through the Anthropic API** (Phase 1-B, decided 2026-11-29; spec `docs/superpowers/specs/2026-11-29-curbie-phase-1b-haiku-design.md`). Why: speed (a reply in a second or two against 4-12 s for the best local 4B), cost (an estimated dollar a month at household volume), and the hardware ceiling (every local upgrade runs into the M1's 16 GB and the USB drive's speed). The cost of the choice: questions, sources and recipe text leave the house, and Curbie needs the internet to answer (§5.8). Ollama stays in the code, paused behind `CURBIE_MODEL_PROVIDER=ollama`; the Ollama notes below are that path's record.
+
+- **Config.** `CURBIE_MODEL_PROVIDER` is `anthropic` (default) or `ollama`; anything else refuses startup. `ANTHROPIC_API_KEY` is required in anthropic mode, and a blank value refuses startup naming the variable. The `CURBIE_MODEL` default depends on the provider (`claude-haiku-5-5` or `qwen3:4b-instruct`); in anthropic mode a model outside the Claude list refuses startup, and in ollama mode a Claude model name does. The key is never logged.
+- **Startup network use.** Boot itself makes no network call and works offline, but if the inbox holds photos, the background scan that starts after boot sends their OCR text to Anthropic. When offline, each card shows the problem on Manage › Recipes. Refused or failed cards stay in the inbox and are sent again on the next scan.
+- **Request values.** `max_tokens` 4096; thinking disabled at effort `low`, for speed and because Curbie's messages can't carry thinking blocks between tool rounds; timeout 30 s; SDK retries 2; no sampling fields; `tool_choice` auto; no `strict`; structured outputs through `output_config.format`; prompt caching on the top-level system prompt.
+- **Message mapping.** A system message after an assistant turn is sent as a user turn. Tool calls get deterministic ids and their results go in one user turn. When a request has no tools (finalize, labelling), earlier tool calls and results are sent as plain text. Assistant turns before the first user turn in the history window are dropped. A blank assistant reply is sent as the `(empty reply)` placeholder.
+- **Errors.** A refusal shows "Curbie can't help with that one." in chat, and is a per-card problem in the recipe scan. SDK errors become "The model isn't responding: ..." with a cause naming authentication, rate limit, timeout, connection or the HTTP status, never the key.
+- **Stored model across providers.** A stored model name from the other provider is ignored on read and the provider default is used, with one warn line at startup. The stored value is kept until Settings is saved, and Settings rejects a model that doesn't belong to the provider (§4.17).
+- **Wiring.** `createModelAdapters` in `adapters/model/` picks the Anthropic set (adapter, fixed Claude catalog, and a `HostedModelLoader` Null Object, since there is nothing to load) or the Ollama set. An architecture test confines `@anthropic-ai/sdk` imports to `server/src/adapters/model/`; `diagnostics/` also uses it.
+
+**Ollama path** (`CURBIE_MODEL_PROVIDER=ollama`):
 - Ollama adapter behind a model port, so Qwen is swappable.
 - Qwen 2.5 / Qwen 3 class models are trained for function calling. The 7B–8B sizes are known to be reliable at choosing tools and filling arguments; 1.5B–3B models slip more often.
 - **Default: `qwen3:4b-instruct`** (Qwen3-4B-Instruct-2507, decided 2026-11-15 from measurements on the M1, §7.1). It is a non-thinking model: it answers directly instead of writing a reasoning pass first. The original default, `qwen3:4b` (owner's choice, 2026-10-02), is a thinking model; it kept the answer contract but took 20–70 s per reply, because every model call wrote hundreds of reasoning tokens at about 20 tokens/s. Its `think: false` switch didn't help: Ollama serves it through a generic chat template, and the reasoning moved into the reply text instead of stopping. There is no non-thinking 8B. Switching models is a settings change, not a code change: since Phase 2 any installed model can be picked on the Settings page, and `CURBIE_MODEL` only sets the default (§4.17). The model name travels on each model request, so a switch applies from the next message.
@@ -341,7 +353,7 @@ Curbie is **one shared household assistant** with no users and no sign-in (decid
 │  └──────┬───────────────┬────────────────┬───────────────────────┘  │
 │         │ HTTP          │ spawn          │ files                    │
 │  ┌──────▼──────┐  ┌─────▼──────────┐  ┌──▼──────────────────────┐   │
-│  │ Ollama      │  │ OCR helper     │  │ Data dir                │   │
+│  │ Ollama (opt)│  │ OCR helper     │  │ Data dir                │   │
 │  │ Qwen3 4B    │  │ (Apple Vision, │  │ curbie.db  (SQLite)     │   │
 │  │ Qwen-Coder  │  │  Swift CLI)    │  │ knowledge.db (Wiki/etc) │   │
 │  │ embeddings  │  └────────────────┘  │ facts.md                │   │
@@ -354,7 +366,7 @@ Curbie is **one shared household assistant** with no users and no sign-in (decid
                                             (browser now, Python voice daemon later)
 ```
 
-- Long-running under launchd: **NestJS** and **Ollama**. The OCR helper is spawned on demand during ingestion.
+- Long-running under launchd: **NestJS**, and **Ollama** in `ollama` mode only. In the default mode the model is an HTTPS call from the NestJS process to the Anthropic API, outside the box above. The OCR helper is spawned on demand during ingestion.
 - The large knowledge index (Wikipedia, Gutenberg) lives in its own database file, separate from Curbie's operational data.
 - **One generation at a time.** A single model on one M1 serializes requests. Requests queue in arrival order. Waiting for an in-progress job (e.g. the morning briefing) to finish is acceptable, so no priority scheme is needed for v1.
 
@@ -588,6 +600,14 @@ RSS items, web results, documents, OCR output, and Wikipedia passages may contai
   - **`hbs` (GHSA-7f5c-rpf4-86p8, moderate, no patch exists).** `hbs` mixes template data with engine options in Express's `render()`, so request data passed as render locals can overwrite engine options and disclose files. **Rule: render locals are built from server-side values only, never from `req.query`, `req.body`, params, or spread request data.** Matching a submitted value against a server-side list and rendering the list's own entry counts as server-side (the Settings page's failed save does this, §4.17). Today the only render is the chat page's `{ conversationId }`, which the server generates. If a later phase needs request data in a template, copy whitelisted fields explicitly, or replace `hbs`.
   - **The Jest toolchain** (glob, minimatch, deepmerge, babel-plugin-istanbul, and their parents, moderate and low). These are dev-only: never shipped, never run by the server, never given network input. The audit's suggested fix is a downgrade to Jest 25, so these wait for a normal Jest or ts-jest release.
 
+### 5.8 Hosted model: key, egress and refusals (Phase 1-B)
+- **The API key lives in the environment only** (`ANTHROPIC_API_KEY`), outside the repo, never in source, SQLite or logs. A blank key refuses startup; error messages never include it.
+- **No server-side tools.** Curbie sends only its own tool definitions, which the harness runs itself. No Anthropic-hosted web search, code execution or other server tool is enabled, so the web consent gate (§5.2) still holds.
+- **Spend is capped at the account, not in code.** Prepaid credit with auto-reload off and a monthly spend limit in the Console bound the damage of a leaked key or a runaway loop (`installation.md` §1.5c).
+- **Data egress.** In anthropic mode every question, retrieved source and recipe text is sent to Anthropic. Local-only operation means `CURBIE_MODEL_PROVIDER=ollama`.
+- **Startup scan exception.** Boot itself makes no network call and works offline, but if the inbox holds photos, the background scan that starts after boot sends their OCR text to Anthropic. When offline, each card shows the problem on Manage › Recipes. Refused or failed cards stay in the inbox and are sent again on the next scan.
+- **Refusals** are a normal model outcome, handled in code: chat shows "Curbie can't help with that one." and the recipe scan marks the card as a problem. A refusal is never retried or turned into an answer.
+
 ## 6. Local Wikipedia and offline knowledge
 
 - **Source: Kiwix ZIM files**, read directly by the indexer through `@openzim/libzim`. No Kiwix software runs on the host. Download details are in `docs/installation.md` §4.
@@ -680,6 +700,8 @@ Raised in a design review (2026-10-02). These are the assumptions everything els
 - LM Studio chats don't test this, because nothing checks the model's output there.
 - **Compare models with the same questions:** planned as `qwen3:4b` against a `qwen3:8b` baseline. **Result (2026-11-15):** a scripted run of the three contract checks through the real orchestrator and Ollama adapter. `qwen3:4b` (thinking) kept the contract 9 of 9 across its three think settings, but took 20–70 s per reply, and once in the browser ran away past 3,500 tokens until the timeout. `qwen3:4b-instruct` kept it 9 of 9 at 3.6–9.4 s per reply, with quotes matching the calculator output exactly. In one run its tool-phase text claimed a wrong World Series winner, and the finalize step still answered "don't know": the contract caught it. The 8B was dropped from the comparison: it is a thinking model too and would be about twice as slow as 4B. Three questions are a smoke test, not a reliability measure; the Phase 8 eval harness is the real one.
 - If reliability is poor, likely levers: prompt and schema simplification, a different Qwen size or version, or relaxing a rule. Decide with data.
+
+**1a. Haiku's contract check (Phase 1-B, test early).** The answer contract (§5.1) was measured on Qwen, not Haiku. Run the diagnostic (`diagnostics/model-contract.diagnostic.js`, `CURBIE_MODEL_PROVIDER` picks the provider, default anthropic; a run costs a few cents) and compare accepted-first-try, re-prompt and "don't know" rates. One known follow-up: with thinking off, Haiku may sometimes write a tool call into its visible text instead of calling it. The owner's live check looks for it. The Anthropic docs suggest a system-prompt line if it happens; it isn't added yet. Other unmeasured items: `type: ['integer','null']` in a structured-output schema, and credit exhaustion (HTTP 402) surfacing only through the generic HTTP-status cause.
 
 **2. Latency (measured: real, and model-dependent).** The owner has run larger models on the M1 through LM Studio with a couple of seconds of delay, which is acceptable. Speed per call is not expected to be a problem. What differs in Curbie:
 - **Several sequential calls per answer:** gather with tools, then finalize (Phase 1), plus the checking pass (Phase 8).

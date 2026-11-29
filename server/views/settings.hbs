@@ -10,7 +10,7 @@
             {{#each modelOptions}}<option value="{{value}}"{{#if isSelected}} selected{{/if}}>{{label}}</option>{{/each}}
           </select>
           <span class="form-row__hint">Changes apply to the next message.</span>
-          {{#if isModelListUnavailable}}<span class="form-row__hint">Couldn't reach Ollama, so only the current model is listed.</span>{{/if}}
+          {{#if isModelListUnavailable}}<span class="form-row__hint">Couldn't reach the model service, so only the current model is listed.</span>{{/if}}
           {{#if fieldErrors.modelName}}<span class="form-row__hint form-row__error">{{fieldErrors.modelName}}</span>{{/if}}
         </div>
         <div class="form-row">

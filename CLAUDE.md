@@ -1,6 +1,6 @@
 # Curbie
 
-A small, self-hosted AI assistant running a local Qwen model through Ollama on a Mac M1. It answers only from the sources and skills it is given, and says plainly when it doesn't know. NestJS (TypeScript) backend, Handlebars web UI, SQLite storage.
+A small, self-hosted AI assistant on a Mac M1. Its default model is Claude Haiku 5.5 through the Anthropic API; a local Qwen model through Ollama is available behind `CURBIE_MODEL_PROVIDER=ollama`. It answers only from the sources and skills it is given, and says plainly when it doesn't know. NestJS (TypeScript) backend, Handlebars web UI, SQLite storage.
 
 ## Status
 
@@ -12,7 +12,11 @@ Phase 1 (walking skeleton) is done: all 12 plan tasks, 152 tests in 20 suites, c
 
 **Phase 2 follow-ups are committed on `main` (`1a6904d`).** Model loading is a separate step, plus the hardened Origin guard and the other review fixes (design §4.5, §4.13, §4.17, §5.3, §5.7).
 
-**Phase 3 (recipes) is built on branch `phase-3-recipes`, uncommitted (2026-11-23).** 543 tests in 54 suites. Phone photos dropped in `<data dir>/inbox/` are read by a Swift Vision helper, labelled by the model, assembled by code into a Markdown draft, then reviewed and approved on Manage › Recipes; chat answers with a code-built recipe card. Manuals and the device catalog are deferred. The owner's manual check is pending. Spec: `docs/superpowers/specs/2026-11-23-curbie-phase-3-recipes-design.md`; plan: `docs/superpowers/plans/2026-11-23-curbie-phase-3-recipes.md` (design §4.3.1a). Build the OCR helper with `scripts/build-ocr.sh` (`installation.md` §1.5b).
+**Phase 3 (recipes) is committed on `main` (`b83aea9`).** Whether its manual check ran before the commit isn't confirmed; it's queued after the Phase 1-B live check so labelling goes through Haiku. Phone photos dropped in `<data dir>/inbox/` are read by a Swift Vision helper, labelled by the model, assembled by code into a Markdown draft, then reviewed and approved on Manage › Recipes; chat answers with a code-built recipe card. Manuals and the device catalog are deferred. Spec: `docs/superpowers/specs/2026-11-23-curbie-phase-3-recipes-design.md`; plan: `docs/superpowers/plans/2026-11-23-curbie-phase-3-recipes.md` (design §4.3.1a). Build the OCR helper with `scripts/build-ocr.sh` (`installation.md` §1.5b).
+
+**The mascot is committed on `main` (`d169a40`).** `server/public/images/curbie.png` is the favicon, the title-box logo, and the empty-chat greeting (design §4.1.0).
+
+**Phase 1-B (Haiku through the Anthropic API) is built on `main`, uncommitted (2026-11-29).** 616 tests in 62 suites, all four `/curbie-check` lines pass. Haiku 5.5 is the default model and Ollama stays behind `CURBIE_MODEL_PROVIDER=ollama`; request values, config, errors and the stored-model rule are in design §4.5, the key and data egress in §5.8, the open Haiku contract risk in §7.1. The owner's live check (plan Task 8) is pending. Spec: `docs/superpowers/specs/2026-11-29-curbie-phase-1b-haiku-design.md`; plan: `docs/superpowers/plans/2026-11-29-curbie-phase-1b-haiku.md`. Getting a key: `installation.md` §1.5c.
 
 **Next session:** follow `docs/next-session.md`. The `hbs` advisory is accepted on one condition: render locals come only from server-side values, never from request data (design §5.7).
 
@@ -25,18 +29,19 @@ Run from `server/`:
 - `npm ci`: install exact pinned dependencies.
 - `npm test`: the full Jest suite, including the architecture rules and the end-to-end integration test (no Ollama needed; the model is scripted).
 - `npm run typecheck`, then `npm run build` (output in `dist/`).
+- `npm run dev`: `nest start --watch`. Needs `@nestjs/cli` installed first (`docs/next-session.md`).
 - `bash .claude/skills/curbie-check/check.sh` (or `/curbie-check` in Claude Code): tests, typecheck, build, and a boot smoke test in one summary. `/curbie-wrap` does the end-of-session docs. Both live in `.claude/skills/` (Claude Code skills for developers, not Curbie's own `skills/`).
-- `CURBIE_DATA_DIR=/Volumes/CURBIE_BRAIN/curbie npm start`: run the server at `http://127.0.0.1:3000`. The data folder must already contain an empty `.curbie-data-dir` marker file, or startup refuses. Other settings are in `docs/installation.md`.
+- `ANTHROPIC_API_KEY=<key> CURBIE_DATA_DIR=/Volumes/CURBIE_BRAIN/curbie npm start`: run the server at `http://127.0.0.1:3000`. The data folder must already contain an empty `.curbie-data-dir` marker file, or startup refuses. Other settings are in `docs/installation.md`.
 
 ### Layout
 
 - `server/src/core/`: pure domain logic (answers, conversation, model port, recipes, skills, sources, shared), plus `core/testing/` test doubles.
-- `server/src/adapters/`: model (Ollama), persistence (SQLite), skills (calculator, skill loader), system (clock, IDs), web (gateway, controller, app configurator), ocr (the only `child_process` importer), files (data-dir path guard and recipe file store).
+- `server/src/adapters/`: model (Anthropic and Ollama), persistence (SQLite), skills (calculator, skill loader), system (clock, IDs), web (gateway, controller, app configurator), ocr (the only `child_process` importer), files (data-dir path guard and recipe file store).
 - `server/src/infrastructure/config/`: environment parsing.
 - `server/src/app.module.ts` is the composition root; `server/src/main.ts` boots the server.
 - `server/views/` (Handlebars: `layout.hbs` is the shared frame with the nav; each page renders inside it) and `server/public/` (`curbie.css`, copied from the mockups, plus client JS); `skills/` at the repo root holds skill documents.
 - `ocr/`: the Swift Apple Vision helper source; `ocr/bin/` is built by `scripts/build-ocr.sh` and gitignored.
-- `diagnostics/`: scripts that run the built server code against a real Ollama. `model-contract.diagnostic.js` asks the Phase 1 contract questions and logs every model call's timing and tokens (`--help` for usage). It needs a running Ollama and `npm run build` first. It's the seed of Phase 8's eval harness.
+- `diagnostics/`: scripts that run the built server code against a real model (Anthropic by default; `CURBIE_MODEL_PROVIDER=ollama` for Ollama). `model-contract.diagnostic.js` asks the Phase 1 contract questions and logs every model call's timing and tokens (`--help` for usage). It needs `npm run build` first, plus `ANTHROPIC_API_KEY` (a run costs a few cents) or a running Ollama. It's the seed of Phase 8's eval harness.
 
 ## Source of truth
 
@@ -56,6 +61,7 @@ Don't duplicate design content here. Point to it.
 - **Ports and adapters.** `server/src/core/` is pure TypeScript with no IO and no NestJS imports, enforced by an architecture test. Adapters live in `server/src/adapters/`.
 - **Policies are enforced in code, not prompts.** The answer contract, web consent gate, confirm-before-save, and tool-call validation are harness checks (design §5).
 - **No command execution.** Nothing imports `child_process` except the OCR invoker, enforced by an architecture test (design §5.7).
+- **The Anthropic SDK stays in the model adapters.** Nothing imports `@anthropic-ai/sdk` except `server/src/adapters/model/` enforced by an architecture test (design §4.5); `diagnostics/` is permitted but not checked by it. The API key comes from the environment only (§5.8).
 - **One declaration per file, in a role folder, with a role suffix.** Interfaces go in `<module>/interfaces/x.interface.ts`, type aliases in `<module>/types/x.type.ts`, error classes in `<module>/errors/x.error.ts`. Every other file is named `<name>.<role>.ts` (`ollama-model.adapter.ts`, `tool.registry.ts`, `conversation.orchestrator.ts`, `skill-document.parser.ts`); specs mirror it (`x.adapter.spec.ts`). Only `main.ts` and `constants.ts` are unsuffixed.
 - **All constants live in `server/src/constants.ts`.** Not per module. Core may import that one file; an architecture test requires it to import nothing. The approved exceptions are the compiled ajv validator in `structured-answer.parser.ts`, paths built from `__dirname` (kept as locals), and browser code in `server/public/`.
 - **The Phase 1 plan's code samples use the old layout** (inline interfaces, `composition/tokens.ts`, unsuffixed names). Translate to the conventions above; the real code is the reference.
