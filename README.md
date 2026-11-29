@@ -9,7 +9,9 @@ Curbie is an experiment in building a self-contained, partly offline AI assistan
 - **Policies live in code, not prompts.** A small model told "ask first" will eventually skip asking, so the harness enforces the rules itself.
 - **Local and private.** The model, data, and UI all run on one machine on the LAN. Nothing is exposed to the internet.
 
-> **Status:** Phase 1 (walking skeleton) is done: chat over WebSocket, a calculator skill, the answer contract, and SQLite transcripts. It passed the live go/no-go check on the M1 with `qwen3:4b-instruct` (replies in 4–12 s). Phase 2 (LAN access, settings, page frame) is built and awaiting the owner's live check: other devices reach Curbie at `http://<Mac's IP>:3000`, and a Settings page picks the model, time zone, and units. Later phases are mapped in the [Phase 1 plan](docs/superpowers/plans/2026-10-01-curbie-phase-1-walking-skeleton.md#phase-map).
+> **Status:** Phases 1–3 are built and committed: chat over WebSocket, the answer contract, SQLite transcripts, LAN access, Settings, the clock skill, and recipes (photos read by an Apple Vision OCR helper, reviewed on Manage › Recipes, answered with a code-built recipe card). Phase 1 passed its live check on the M1 with `qwen3:4b-instruct` (replies in 4–12 s). Later phases are mapped in the [Phase 1 plan](docs/superpowers/plans/2026-10-01-curbie-phase-1-walking-skeleton.md#phase-map).
+>
+> **Next: Phase 1-B, Claude Haiku as the main model** (planned 2026-11-29, not built yet). The local 4B Qwen keeps the answer contract but is slow, and every upgrade runs into the hardware. Claude Haiku 5.5 through the Anthropic API should answer in a second or two for about a dollar a month at household volume. Ollama stays in the code, paused behind a startup switch (`CURBIE_MODEL_PROVIDER=ollama`). The trade-off: questions, sources, and recipe text will go to Anthropic, and Curbie will need the internet to answer. Spec: [`2026-11-29-curbie-phase-1b-haiku-design.md`](docs/superpowers/specs/2026-11-29-curbie-phase-1b-haiku-design.md); plan: [`2026-11-29-curbie-phase-1b-haiku.md`](docs/superpowers/plans/2026-11-29-curbie-phase-1b-haiku.md).
 
 ### Name inspiration
 
@@ -195,8 +197,9 @@ The suite covers the core domain, every adapter, the architecture rules, and an 
 | Phase | Scope |
 |---|---|
 | **1. Walking skeleton** | Chat, calculator, answer contract, SQLite transcripts (built) |
+| 1-B. Haiku as the main model | Claude Haiku 5.5 via the Anthropic API as the default model; Ollama paused behind `CURBIE_MODEL_PROVIDER` (planned, next) |
 | **2. LAN access & settings** | LAN over plain HTTP, Host/Origin guard, page frame and nav, Manage hub, Settings, clock skill (built) |
-| 3. Documents & recipes | Full-text search, ingestion, Apple Vision OCR helper, recipe scaling |
+| 3. Documents & recipes | Recipes: inbox scan, Apple Vision OCR helper, review and approve, recipe card and scaling (built). Manuals, PDFs, and the device catalog (deferred) |
 | 4. Scheduler & notifications | Timers, reminders, alert inbox, email, quiet hours, health checks |
 | 5. Memory | Long-term facts, lists, logs, conversation history and resume, undo |
 | 6. Lookup skills | Weather, news, calendar, consent-gated web search, `@mentions` |
