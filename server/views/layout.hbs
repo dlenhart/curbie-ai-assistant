@@ -4,11 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{pageTitle}}</title>
+  <link rel="icon" type="image/png" href="/static/images/curbie.png">
+  <link rel="apple-touch-icon" href="/static/images/curbie.png">
   <link rel="stylesheet" href="/static/curbie.css">
 </head>
 <body>
   <main class="chat">
-    <header class="chat__header">CURBIE</header>
+    <header class="chat__header"><img class="chat__logo" src="/static/images/curbie.png" alt="">CURBIE</header>
     <nav class="nav" aria-label="Main">
       {{#each navigation}}<a class="nav__link{{#if isActive}} nav__link--active{{/if}}" href="{{href}}"{{#if isActive}} aria-current="page"{{/if}}>{{label}}</a>{{/each}}
     </nav>

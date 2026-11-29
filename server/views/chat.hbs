@@ -1,6 +1,10 @@
 {{#if recipeNotice}}<a class="chat__notice" href="/manage/recipes">{{recipeNotice}} → MANAGE › RECIPES</a>{{/if}}
 <div class="chat__window">
   <ol class="chat__log" id="chat-log" data-conversation-id="{{conversationId}}" aria-live="polite"></ol>
+  <div class="chat__welcome">
+    <img class="chat__welcome-image" src="/static/images/curbie.png" alt="Curbie">
+    <p class="chat__welcome-tagline">Your personal AI assistant</p>
+  </div>
 </div>
 <form class="chat__form" id="chat-form">
   <textarea id="chat-input" rows="2" maxlength="4000" placeholder="Ask Curbie…" aria-label="Message" required></textarea>

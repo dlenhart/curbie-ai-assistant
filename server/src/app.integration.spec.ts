@@ -118,6 +118,23 @@ describe('Curbie app (integration)', () => {
     expect(response.text).toContain('/static/curbie.css');
   });
 
+  it('shows the Curbie mascot as the favicon and header logo on every page', async () => {
+    await startApp([]);
+    for (const path of ['/', '/manage']) {
+      const response = await request(app!.getHttpServer()).get(path);
+      expect(response.text).toContain('<link rel="icon" type="image/png" href="/static/images/curbie.png">');
+      expect(response.text).toContain('<link rel="apple-touch-icon" href="/static/images/curbie.png">');
+      expect(response.text).toContain('<img class="chat__logo" src="/static/images/curbie.png" alt="">');
+    }
+  });
+
+  it('greets an empty chat with the mascot and tagline', async () => {
+    await startApp([]);
+    const response = await request(app!.getHttpServer()).get('/');
+    expect(response.text).toContain('<img class="chat__welcome-image" src="/static/images/curbie.png" alt="Curbie">');
+    expect(response.text).toContain('<p class="chat__welcome-tagline">Your personal AI assistant</p>');
+  });
+
   it('serves the Manage hub with a Settings tile', async () => {
     await startApp([]);
     const response = await request(app!.getHttpServer()).get('/manage');

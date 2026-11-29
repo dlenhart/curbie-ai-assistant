@@ -98,6 +98,7 @@ The web UI uses a neon, cyberpunk style taken from the owner's Floaterball game 
 | `--muted-text` | `#8fb3b3` | Citations, placeholder text |
 
 - **Layout:** stacked like Floaterball. A framed title box ("CURBIE", cyan with the neon `text-shadow` glow and wide letter spacing) sits on top of a cyan-bordered chat window, with the input bar framed below it. Single centered column, max 760px wide, mobile-friendly.
+- **Mascot:** the pixel-art Curbie (`server/public/images/curbie.png`) is the favicon and sits to the left of "CURBIE" in the title box. An empty chat shows it larger in the middle of the chat window, with the tagline "Your personal AI assistant" below. The greeting hides once the log has an entry (pure CSS, `.chat__log:not(:empty) + .chat__welcome`). The image is drawn with `image-rendering: pixelated` and a cyan `drop-shadow` glow. Added 2026-11-29; the mockups don't show it yet.
 - **Grid:** the Floaterball grid (two repeating `linear-gradient`s on a 50px tile, 0.3 opacity) covers the page background **outside** the chat window. It is **static**: no scrolling animation. The inside of the chat window is solid `--deep-black`.
 - **Messages:** every message is a bordered card on `--dark-gray`. The user's messages have a magenta border, a faint magenta tint, and a left indent. Curbie's replies have a dim cyan border.
 - **Answer-type badges:** Sourced (cyan), Don't know (yellow), Generated (orange), Error (red). Conversational replies have no badge. Badges are small uppercase text with a light glow in their own color.
