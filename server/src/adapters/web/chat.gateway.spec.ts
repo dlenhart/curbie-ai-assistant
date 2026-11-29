@@ -30,6 +30,18 @@ describe('ChatGateway', () => {
   it('keeps reporting an unavailable model', async () => {
     const reply = await gatewayThatFailsWith(new ModelUnavailableError('down')).handleUserMessage(payload);
 
-    expect(reply).toEqual({ event: 'chat_error', data: { message: "The model isn't responding: down" } });
+    expect(reply).toEqual({ event: 'chat_error', data: { message: "Curbie couldn't get an answer from the model: down" } });
+  });
+
+  it('leads a rejected request with wording that does not claim the model is down', async () => {
+    const error = new ModelUnavailableError('the Anthropic API rejected the request (HTTP 400): credit balance too low');
+    const reply = await gatewayThatFailsWith(error).handleUserMessage(payload);
+
+    expect(reply).toEqual({
+      event: 'chat_error',
+      data: {
+        message: "Curbie couldn't get an answer from the model: the Anthropic API rejected the request (HTTP 400): credit balance too low",
+      },
+    });
   });
 });

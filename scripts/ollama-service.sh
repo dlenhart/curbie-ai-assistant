@@ -2,7 +2,8 @@
 set -euo pipefail
 
 readonly SERVICE_LABEL="com.curbie.ollama"
-readonly SERVICE_DOMAIN="gui/$(id -u)"
+SERVICE_DOMAIN="gui/$(id -u)"
+readonly SERVICE_DOMAIN
 readonly SERVICE_TARGET="$SERVICE_DOMAIN/$SERVICE_LABEL"
 readonly SERVICE_PLIST="$HOME/Library/LaunchAgents/$SERVICE_LABEL.plist"
 readonly MODELS_DIRECTORY="/Volumes/CURBIE_BRAIN/ollama-models"

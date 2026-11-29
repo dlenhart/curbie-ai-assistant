@@ -42,6 +42,11 @@ export function parseConfig(environment: Environment, defaults: { readonly skill
       'ANTHROPIC_API_KEY is required when CURBIE_MODEL_PROVIDER is anthropic (the default); set CURBIE_MODEL_PROVIDER=ollama to run locally without a key.',
     );
   }
+  if (modelProvider === 'anthropic' && readSetting(environment, 'ANTHROPIC_CUSTOM_HEADERS') !== undefined) {
+    throw new InvalidConfigurationError(
+      'ANTHROPIC_CUSTOM_HEADERS is set; the Anthropic SDK would add those headers to every request. Unset it before starting Curbie.',
+    );
+  }
   const modelName = readModelName(environment, modelProvider);
 
   return {

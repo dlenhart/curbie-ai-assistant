@@ -4,12 +4,18 @@ set -euo pipefail
 readonly MINIMUM_NODE_VERSION="20.19.0"
 readonly RECOMMENDED_NODE_FORMULA="node@24"
 readonly OLLAMA_URL="${OLLAMA_BASE_URL:-http://127.0.0.1:11434}"
-readonly GENERAL_MODEL="${CURBIE_MODEL:-qwen3:4b-instruct}"
+readonly DEFAULT_OLLAMA_MODEL="qwen3:4b-instruct"
+if [[ "${CURBIE_MODEL_PROVIDER:-anthropic}" == "ollama" ]]; then
+  readonly GENERAL_MODEL="${CURBIE_MODEL:-$DEFAULT_OLLAMA_MODEL}"
+else
+  readonly GENERAL_MODEL="$DEFAULT_OLLAMA_MODEL"
+fi
 readonly BASELINE_MODEL="qwen3:8b"
 readonly CODING_MODEL="qwen2.5-coder:7b"
 readonly DATA_DIRECTORY_MARKER=".curbie-data-dir"
 readonly OLLAMA_SERVICE_PLIST="$HOME/Library/LaunchAgents/com.curbie.ollama.plist"
-readonly OLLAMA_SERVICE_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ollama-service.sh"
+OLLAMA_SERVICE_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ollama-service.sh"
+readonly OLLAMA_SERVICE_SCRIPT
 
 is_check_only=false
 is_dry_run=false
@@ -173,7 +179,9 @@ check_homebrew() {
 
 load_recommended_node_into_session() {
   if has_command brew && brew list --versions "$RECOMMENDED_NODE_FORMULA" >/dev/null 2>&1; then
-    export PATH="$(brew --prefix "$RECOMMENDED_NODE_FORMULA")/bin:$PATH"
+    local node_formula_prefix
+    node_formula_prefix="$(brew --prefix "$RECOMMENDED_NODE_FORMULA")"
+    export PATH="$node_formula_prefix/bin:$PATH"
   fi
 }
 

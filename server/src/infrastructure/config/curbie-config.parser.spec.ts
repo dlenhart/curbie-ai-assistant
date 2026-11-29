@@ -121,6 +121,21 @@ describe('parseConfig', () => {
     expect(config.anthropicApiKey).toBeUndefined();
   });
 
+  it('refuses ANTHROPIC_CUSTOM_HEADERS in anthropic mode because the SDK would add them to every request', () => {
+    const environment = { CURBIE_DATA_DIR: '/data', ANTHROPIC_API_KEY: 'k', ANTHROPIC_CUSTOM_HEADERS: 'X-Extra: 1' };
+    expect(() => parseConfig(environment, DEFAULTS)).toThrow(/ANTHROPIC_CUSTOM_HEADERS/);
+  });
+
+  it('ignores a blank ANTHROPIC_CUSTOM_HEADERS', () => {
+    const environment = { CURBIE_DATA_DIR: '/data', ANTHROPIC_API_KEY: 'k', ANTHROPIC_CUSTOM_HEADERS: '  ' };
+    expect(() => parseConfig(environment, DEFAULTS)).not.toThrow();
+  });
+
+  it('allows ANTHROPIC_CUSTOM_HEADERS in ollama mode, where the SDK is never built', () => {
+    const environment = { CURBIE_DATA_DIR: '/data', CURBIE_MODEL_PROVIDER: 'ollama', ANTHROPIC_CUSTOM_HEADERS: 'X-Extra: 1' };
+    expect(() => parseConfig(environment, DEFAULTS)).not.toThrow();
+  });
+
   it('never puts the key in an error message', () => {
     const environment = { CURBIE_DATA_DIR: '/data', ANTHROPIC_API_KEY: 'sk-secret', CURBIE_MODEL: 'bad-model' };
     expect(() => parseConfig(environment, DEFAULTS)).toThrow(InvalidConfigurationError);

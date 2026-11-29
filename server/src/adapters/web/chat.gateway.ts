@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import { Inject, Logger } from '@nestjs/common';
 import { MessageBody, SubscribeMessage, WebSocketGateway, type WsResponse } from '@nestjs/websockets';
-import { CHAT_ERROR_MESSAGES, GENERATION_QUEUE, ORCHESTRATOR, OWNER_USER_ID } from '../../constants';
+import { CHAT_ERROR_MESSAGES, GENERATION_QUEUE, MODEL_UNAVAILABLE_LEAD, ORCHESTRATOR, OWNER_USER_ID } from '../../constants';
 import type { ConversationOrchestrator } from '../../core/conversation/conversation.orchestrator';
 import type { AssistantReply } from '../../core/conversation/interfaces/assistant-reply.interface';
 import { ModelRefusedError } from '../../core/model/errors/model-refused.error';
@@ -46,7 +46,7 @@ export class ChatGateway {
       }
       if (error instanceof ModelUnavailableError) {
         this.logger.warn(error.message);
-        return { event: 'chat_error', data: { message: `The model isn't responding: ${error.message}` } };
+        return { event: 'chat_error', data: { message: `${MODEL_UNAVAILABLE_LEAD}: ${error.message}` } };
       }
       this.logger.error(error);
       return { event: 'chat_error', data: { message: `Something went wrong inside Curbie: ${(error as Error).message}` } };

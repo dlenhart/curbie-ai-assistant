@@ -200,7 +200,7 @@ describe('Curbie app (integration)', () => {
     await startApp([new ModelUnavailableError('Could not reach Ollama at http://127.0.0.1:11434: ECONNREFUSED')]);
     const reply = await sendOverWebSocket({ event: 'user_message', data: { conversationId: 'conv_test', text: 'hi' } });
     expect(reply.event).toBe('chat_error');
-    expect(String(reply.data.message)).toContain("The model isn't responding");
+    expect(String(reply.data.message)).toContain("Curbie couldn't get an answer from the model");
     expect(String(reply.data.message)).toContain('ECONNREFUSED');
   });
 

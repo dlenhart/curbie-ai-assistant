@@ -120,6 +120,7 @@ How it behaves:
 | `CURBIE_DATA_DIR` | Yes | — | Absolute path to the data dir on the USB drive. |
 | `CURBIE_MODEL_PROVIDER` | No | `anthropic` | `anthropic` or `ollama`; anything else refuses startup. |
 | `ANTHROPIC_API_KEY` | Yes in `anthropic` mode | — | Your Console API key (§1.5c). A blank value refuses startup. Never logged. |
+| `ANTHROPIC_CUSTOM_HEADERS` | Must be unset in `anthropic` mode | — | The SDK would add these headers to every request, so startup refuses while it's set (design §5.8). |
 | `CURBIE_MODEL` | No | `claude-haiku-5-5` (`anthropic`), `qwen3:4b-instruct` (`ollama`) | The default depends on the provider. In `anthropic` mode a model outside the Claude list refuses startup, and in `ollama` mode a Claude model name does. Since Phase 2 this is only the default: a model chosen on the Settings page (Manage → Settings) overrides it. A stored model from the other provider is ignored (design §4.5). |
 | `OLLAMA_BASE_URL` | No | `http://127.0.0.1:11434` | `ollama` mode only. |
 | `CURBIE_HTTP_HOST` | No | `127.0.0.1` | An IP address or `localhost`. Set `0.0.0.0` to serve the home network (§1.5a). No auth, by decision (design §5.3). |
@@ -191,7 +192,7 @@ Docker, Redis, Python on the M1 (unless a Python sidecar is ever needed, §3), a
 ## 2. Development machine
 
 - Xcode Command Line Tools and Node.js 24, as above.
-- Ollama is optional here. Without it, the server starts, and chat replies show the "model isn't responding" error (Phase 1 plan, Task 12 Step 6).
+- Ollama is optional here. Without it, the server starts, and chat replies show the "Curbie couldn't get an answer from the model" error (Phase 1 plan, Task 12 Step 6).
 
 ## 3. Clients
 

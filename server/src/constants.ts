@@ -331,6 +331,8 @@ export const RECIPE_ITEM_PATTERN = /^-\s+(.*)$/;
 export const RECIPE_PHOTO_EXTENSIONS: readonly string[] = ['.heic', '.heif', '.jpg', '.jpeg', '.png'];
 export const INBOX_NUMBERED_PAGE_PATTERN = /^(.+)-([1-9])$/;
 
+export const MODEL_UNAVAILABLE_LEAD = "Curbie couldn't get an answer from the model";
+
 export const CHAT_ERROR_MESSAGES = {
   modelRefused: "Curbie can't help with that one.",
 } as const;
@@ -344,7 +346,7 @@ export const SCAN_PROBLEM_MESSAGES = {
   noText: 'No text could be read from this photo.',
   ocrUnavailable: 'OCR helper not built. Run scripts/build-ocr.sh.',
   ocrFailed: 'The text could not be read from this photo.',
-  modelUnavailable: "The model isn't responding.",
+  modelUnavailable: `${MODEL_UNAVAILABLE_LEAD}.`,
   modelRefused: 'The model declined to read this card.',
   saveFailed: "Couldn't save this recipe. Its photos were moved to originals/recipes; nothing was deleted.",
 } as const;

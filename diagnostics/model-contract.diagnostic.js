@@ -5,11 +5,10 @@ const distDirectory = path.join(repositoryRoot, 'server', 'dist');
 const skillsDirectory = path.join(repositoryRoot, 'skills');
 
 const serverDirectory = path.join(repositoryRoot, 'server');
-const anthropicSdkModule = require(path.join(serverDirectory, 'node_modules', '@anthropic-ai/sdk'));
-const Anthropic = anthropicSdkModule.default || anthropicSdkModule;
 
 const { AnthropicModelAdapter } = require(path.join(distDirectory, 'adapters/model/anthropic-model.adapter'));
 const {
+  ANTHROPIC_BASE_URL,
   ANTHROPIC_MAX_RETRIES,
   ANTHROPIC_TIMEOUT_MILLISECONDS,
   DEFAULT_ANTHROPIC_MODEL_NAME,
@@ -68,6 +67,7 @@ function parseArguments(argumentList, provider) {
   const [modelName = defaultModelName, thinkSetting = 'default', repetitionText = '1'] = argumentList;
   const repetitions = Number(repetitionText);
   if (!THINK_SETTINGS.has(thinkSetting)) throw new Error(`think must be default, on, or off, not "${thinkSetting}".`);
+  if (provider === 'anthropic' && thinkSetting !== 'default') throw new Error('think applies only with CURBIE_MODEL_PROVIDER=ollama.');
   if (!Number.isInteger(repetitions) || repetitions < 1) throw new Error(`repetitions must be a positive integer, not "${repetitionText}".`);
   return { modelName, thinkSetting, repetitions };
 }
@@ -128,7 +128,15 @@ function createRecordingMessagesCreate(client, callLog) {
 function createAnthropicClient() {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) throw new Error('ANTHROPIC_API_KEY is not set. Set it, or run with CURBIE_MODEL_PROVIDER=ollama.');
-  return new Anthropic({ apiKey, timeout: ANTHROPIC_TIMEOUT_MILLISECONDS, maxRetries: ANTHROPIC_MAX_RETRIES });
+  const anthropicSdkModule = require(path.join(serverDirectory, 'node_modules', '@anthropic-ai/sdk'));
+  const Anthropic = anthropicSdkModule.default || anthropicSdkModule;
+  return new Anthropic({
+    apiKey,
+    authToken: null,
+    baseURL: ANTHROPIC_BASE_URL,
+    timeout: ANTHROPIC_TIMEOUT_MILLISECONDS,
+    maxRetries: ANTHROPIC_MAX_RETRIES,
+  });
 }
 
 function createAnthropicModel(callLog) {
@@ -212,7 +220,7 @@ async function main() {
           {
             provider,
             model: modelName,
-            think: thinkSetting,
+            ...(provider === 'ollama' ? { think: thinkSetting } : {}),
             repetition,
             question,
             totalSeconds: (Date.now() - startedAt) / 1000,

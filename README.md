@@ -84,7 +84,7 @@ brew install ollama
 ollama pull qwen3:4b-instruct
 ```
 
-In `ollama` mode, Ollama is optional on a development machine: without it the server still starts, and chat replies show a "model isn't responding" error.
+In `ollama` mode, Ollama is optional on a development machine: without it the server still starts, and chat replies show a "Curbie couldn't get an answer from the model" error.
 
 ### Data folder
 

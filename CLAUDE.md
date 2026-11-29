@@ -16,7 +16,9 @@ Phase 1 (walking skeleton) is done: all 12 plan tasks, 152 tests in 20 suites, c
 
 **The mascot is committed on `main` (`d169a40`).** `server/public/images/curbie.png` is the favicon, the title-box logo, and the empty-chat greeting (design §4.1.0).
 
-**Phase 1-B (Haiku through the Anthropic API) is built on `main`, uncommitted (2026-11-29).** 616 tests in 62 suites, all four `/curbie-check` lines pass. Haiku 5.5 is the default model and Ollama stays behind `CURBIE_MODEL_PROVIDER=ollama`; request values, config, errors and the stored-model rule are in design §4.5, the key and data egress in §5.8, the open Haiku contract risk in §7.1. The owner's live check (plan Task 8) is pending. Spec: `docs/superpowers/specs/2026-11-29-curbie-phase-1b-haiku-design.md`; plan: `docs/superpowers/plans/2026-11-29-curbie-phase-1b-haiku.md`. Getting a key: `installation.md` §1.5c.
+**Phase 1-B (Haiku through the Anthropic API) is committed on `main` (`c6abf7d`).** Haiku 5.5 is the default model and Ollama stays behind `CURBIE_MODEL_PROVIDER=ollama`; request values, config, errors and the stored-model rule are in design §4.5, the key and data egress in §5.8, the open Haiku contract risk in §7.1. The owner's live check (plan Task 8) is pending. Spec: `docs/superpowers/specs/2026-11-29-curbie-phase-1b-haiku-design.md`; plan: `docs/superpowers/plans/2026-11-29-curbie-phase-1b-haiku.md`. Getting a key: `installation.md` §1.5c.
+
+**Phase 1-B polish and the developer tooling are on `main`, uncommitted (Session 10, 2026-11-29).** 624 tests in 62 suites; all six `/curbie-check` lines pass. The polish covers the error wording and the `ANTHROPIC_CUSTOM_HEADERS` refusal (design §4.5, §5.8), the mapper's turn-order guard, and `install.sh` model selection. The tooling is `/curbie-start`, `/curbie-check --red`/`--quick`, and `/curbie-docsync` (see Commands), plus the `docs/review-findings.md` ledger. `@nestjs/cli` is installed, also uncommitted.
 
 **Next session:** follow `docs/next-session.md`. The `hbs` advisory is accepted on one condition: render locals come only from server-side values, never from request data (design §5.7).
 
@@ -29,8 +31,12 @@ Run from `server/`:
 - `npm ci`: install exact pinned dependencies.
 - `npm test`: the full Jest suite, including the architecture rules and the end-to-end integration test (no Ollama needed; the model is scripted).
 - `npm run typecheck`, then `npm run build` (output in `dist/`).
-- `npm run dev`: `nest start --watch`. Needs `@nestjs/cli` installed first (`docs/next-session.md`).
-- `bash .claude/skills/curbie-check/check.sh` (or `/curbie-check` in Claude Code): tests, typecheck, build, and a boot smoke test in one summary. `/curbie-wrap` does the end-of-session docs. Both live in `.claude/skills/` (Claude Code skills for developers, not Curbie's own `skills/`).
+- `npm run dev`: `nest start --watch` (rebuilds and restarts on save; needs the same environment as `npm start`).
+- Developer skills in `.claude/skills/` (Claude Code skills, not Curbie's own `skills/`), one per moment in a session:
+  - `/curbie-start`: at the start of a session. `state.js` checks CLAUDE.md Status and `next-session.md` against git and `package.json`.
+  - `/curbie-check`: `check.sh --red` after writing tests (new tests must fail against `HEAD`); `--quick` after each edit; plain `check.sh` as the gate (scripts lint, tests with flaky and count-drop detection, typecheck, build, and a clean-environment diagnostic and boot smoke).
+  - `/curbie-docsync`: at the end of a round of edits. `docsync.js` finds docs quoting removed strings or names, and env vars missing from `installation.md`; deferred findings go in `docs/review-findings.md`.
+  - `/curbie-wrap`: at the end of a session, for the state docs and the dev log.
 - `ANTHROPIC_API_KEY=<key> CURBIE_DATA_DIR=/Volumes/CURBIE_BRAIN/curbie npm start`: run the server at `http://127.0.0.1:3000`. The data folder must already contain an empty `.curbie-data-dir` marker file, or startup refuses. Other settings are in `docs/installation.md`.
 
 ### Layout
@@ -49,6 +55,7 @@ Run from `server/`:
 - `docs/superpowers/plans/2026-10-01-curbie-phase-1-walking-skeleton.md`: the Phase 1 build plan (12 tasks) and the phase map for everything after.
 - `docs/installation.md`: what the host, dev machine, and clients need installed, configuration variables, and where the Wikipedia and Gutenberg ZIMs come from. Update it when a phase adds a dependency or a TBD provider is chosen.
 
+- `docs/review-findings.md`: review findings deliberately deferred, each with its location, impact and proposed fix.
 - `docs/dev-log.md`: a chronological log of how Curbie is being built, kept for a blog post. At the end of each working session, append an entry following the existing format: goal, how it unfolded (including ideas that were dropped and pushback that changed a decision), what was decided and why, what was produced, and takeaways.
 
 Don't duplicate design content here. Point to it.

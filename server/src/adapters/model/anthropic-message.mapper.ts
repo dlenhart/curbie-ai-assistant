@@ -3,6 +3,7 @@ import { EMPTY_ASSISTANT_REPLY_PLACEHOLDER } from '../../constants';
 import type { ToolCallRequest } from '../../core/model/interfaces/tool-call-request.interface';
 import type { ChatMessage } from '../../core/model/types/chat-message.type';
 import type { AnthropicConversation } from './interfaces/anthropic-conversation.interface';
+import type { CollectedToolResult } from './interfaces/collected-tool-result.interface';
 import type { AnthropicConversationOptions } from './interfaces/anthropic-conversation-options.interface';
 
 export function toAnthropicConversation(
@@ -12,12 +13,20 @@ export function toAnthropicConversation(
   const leadingSystemCount = countLeadingSystemMessages(chatMessages);
   const firstUserIndex = findFirstUserIndex(chatMessages, leadingSystemCount);
   const messages = placeSystemMessages(renderTurns(chatMessages, firstUserIndex, options));
+  assertSendableOrder(messages);
   const systemText = chatMessages
     .slice(0, leadingSystemCount)
     .map((message) => message.content)
     .join('\n\n');
   if (systemText === '') return { messages };
   return { system: [{ type: 'text', text: systemText, cache_control: { type: 'ephemeral' } }], messages };
+}
+
+function assertSendableOrder(messages: readonly Anthropic.MessageParam[]): void {
+  if (messages.length === 0) throw new Error('The conversation has no turns to send after the system prompt.');
+  if (messages[messages.length - 1].role === 'assistant') {
+    throw new Error('The conversation ends on an assistant turn, which the Anthropic API rejects.');
+  }
 }
 
 function countLeadingSystemMessages(chatMessages: readonly ChatMessage[]): number {
@@ -76,7 +85,7 @@ function collectToolResults(
   chatMessages: readonly ChatMessage[],
   startIndex: number,
   toolCalls: readonly ToolCallRequest[],
-): { readonly toolName: string; readonly content: string }[] {
+): CollectedToolResult[] {
   return toolCalls.map((call, callIndex) => {
     const candidate = chatMessages[startIndex + callIndex];
     if (candidate?.role !== 'tool') throw new Error(`The ${call.name} tool call has no result.`);
@@ -109,7 +118,7 @@ function toolCallTurnAsText(content: string, toolCalls: readonly ToolCallRequest
 }
 
 function toolResultTurnAsBlocks(
-  results: readonly { readonly content: string }[],
+  results: readonly CollectedToolResult[],
   toolUseIds: readonly string[],
 ): Anthropic.MessageParam {
   return {
@@ -122,7 +131,7 @@ function toolResultTurnAsBlocks(
   };
 }
 
-function toolResultTurnAsText(results: readonly { readonly toolName: string; readonly content: string }[]): Anthropic.MessageParam {
+function toolResultTurnAsText(results: readonly CollectedToolResult[]): Anthropic.MessageParam {
   return {
     role: 'user',
     content: results.map((result) => `Result from ${result.toolName}: ${result.content}`).join('\n\n'),

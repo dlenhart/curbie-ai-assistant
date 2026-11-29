@@ -531,3 +531,143 @@ The last exchange was "What will the UI look like?" Claude showed the planned st
 - **Constrain the model to classification when the output is trusted.** "Copy text, never rewrite" shaped every task: the model returns line numbers, and code does the rest.
 - **Review guards with weird filesystems.** The dangling symlink only showed up because a reviewer tested for it.
 - **Process drift needs tooling, not reminders.** The same three slips recurred until the owner asked for machine-checked rules.
+
+## Session 9 — 2026-11-29: a mascot, a missing dev script, and Haiku as the main model
+
+**Goal:** put the new Curbie image into the UI, then build Phase 1-B (Claude Haiku 5.5 through the Anthropic API as the default model) from its plan with subagent-driven development, and leave the owner instructions for getting a key and running the live check.
+
+### How it unfolded
+
+1. **The mascot.** The owner dropped in a pixel-art Curbie and picked three placements:
+   - the favicon
+   - a small logo in the title box
+   - a larger greeting in the middle of an empty chat, with "Your personal AI assistant" below it
+
+   The greeting hides itself with one CSS rule (`.chat__log:not(:empty) + .chat__welcome`), so `chat.js` didn't change. `image-rendering: pixelated` and a cyan glow make the warm-coloured art sit in the neon theme. Later the owner asked for the same image centred at the top of the README.
+2. **"It's a NestJS app and I don't have npm run dev???"** Claude had answered "do I have a startup script?" with a menu of options instead of just adding one. The owner was rightly annoyed: a Nest app without `nest start --watch` is odd. Claude added the `dev` script and `nest-cli.json`. Claude Code's permission check blocked installing `@nestjs/cli`, so that step is left to the owner. Then the owner asked Claude to just run the server, and Claude did.
+3. **Phase 1-B setup choices.** The work stayed in the main checkout on a branch rather than a separate worktree, because a worktree needs its own `npm ci`, and an install had just been blocked. The project forbids commits, so each task's diff came from git tree snapshots that touch no refs.
+4. **Checking the API against docs, not memory.** Before the adapter task, Claude checked the Haiku 5.5 rules in the bundled API docs:
+   - Disabled thinking is accepted at effort `low`.
+   - A mid-conversation `system` message must follow a user turn and come last or before an assistant turn.
+   - Back-to-back same-role messages are allowed.
+   - Structured output goes in `output_config.format`.
+   - Curbie never combines JSON output with tools, so a known Haiku pitfall (skipping a tool call when JSON is also requested) doesn't apply.
+
+   One question the docs didn't settle: does the API reject tool history when a request sends no tools? Claude ruled that those calls (finalize and labelling) send the history as plain text, which is valid either way.
+5. **The reviews earned their cost again.**
+   - **Task 4, the adapter:** a blank model reply, the exact case the re-prompt exists to recover from, would have built a request the API rejects. That would have turned a recoverable "don't know" into a hard error.
+   - **Task 5, wiring:** the warning about a stored Qwen model had no test.
+   - **Task 7, docs:** the docs still said Ollama was the runtime in three places.
+   - **The final whole-branch review found two cross-task problems:**
+     - Ollama mode accepted a Claude `CURBIE_MODEL`, which broke chat and made Settings unsavable.
+     - The Phase 3 boot-time recipe scan makes paid API calls at startup, against the spec's "no network at startup".
+6. **Mid-run requests.** The owner asked for a low-effort code review of the whole changeset once everything was done. It found nothing. The owner also asked for the README mascot header.
+7. **Hand-off.** There is no commit to merge, so "merge into main" meant switching to `main` with the changes in the working tree and deleting the empty branch. The owner commits and pushes.
+
+### Decided
+- **Thinking off at effort `low` for every Haiku call.** Speed is the point, and Curbie's messages can't carry thinking blocks between tool rounds (design §4.5).
+- **With no tools in a request, tool history is sent as text.** It's valid whether or not the API requires tool definitions.
+- **System messages after an assistant turn go as user turns.** Leading assistant turns in the history window are dropped. A blank assistant reply becomes `(empty reply)`.
+- **A stored model from the other provider is ignored on read, with one warning, and never overwritten.** Settings and the config parser both reject a model that doesn't belong to the provider, in both directions.
+- **The boot-time recipe scan stays** as a documented exception, not a code change (design §4.5, §5.8).
+- **The SDK client is pinned:**
+  - an explicit base URL and `authToken: null`, so environment variables can't send the key elsewhere
+  - an architecture test keeps `@anthropic-ai/sdk` inside `adapters/model/`
+
+### Produced
+- **Mascot:** `server/public/images/curbie.png`, plus the layout, chat greeting and CSS, with two integration tests (committed as `d169a40`). The README header.
+- **`npm run dev`:** the script and `server/nest-cli.json`.
+- **Phase 1-B code:**
+  - provider config
+  - `ProviderModelPolicy`
+  - `ModelRefusedError` with chat and scan handling
+  - `AnthropicModelAdapter` and its message mapper
+  - `createModelAdapters` with `ClaudeModelCatalogAdapter` and the `HostedModelLoader` Null Object
+  - the stored-model warning logger
+  - the architecture rule
+  - the diagnostic for both providers
+  - the `/curbie-check` placeholder key
+  - 616 tests in 62 suites
+- **Docs:** design §4.5, §4.8, §5.8, §7.1; `installation.md` §1.5c (getting a key); README; CLAUDE.md.
+
+### Still open
+- The owner gets an API key and runs the live check (`docs/next-session.md`), then commits and pushes.
+- Whether Haiku writes tool calls into its visible text with thinking off. The diagnostic will show it.
+- What the credit-exhausted error actually says in chat.
+- The Phase 3 manual check, now through Haiku.
+- Installing `@nestjs/cli`.
+
+### Takeaways for the blog
+- **Answer the question that was asked.** "Do I have a startup script?" wanted a script, not a survey of options. Two turns of frustration followed.
+- **Per-task reviews can't see the seams.** Both of the final review's Important findings crossed task boundaries: a config path in one task, a Settings check in another, and a Phase 3 startup hook nobody had looked at again.
+- **Design for the shape that's legal either way.** Unsure whether the API accepts tool history without tools, the adapter sends text, which is valid in both worlds.
+- **The re-prompt path is the one to test.** The blank-reply bug only bit on the recovery path, the one the happy-path tests never reach.
+
+## Session 10 — 2026-11-29: review polish, and a verification loop for every round
+
+**Goal:** while the owner waits on an API key, clear the minor Phase 1-B review findings, then turn the day's friction into tooling that runs before, during and after each round of edits.
+
+### How it unfolded
+
+1. **Stale docs at the door.** The owner came back having committed Phase 1-B as `c6abf7d`, but CLAUDE.md and `next-session.md` still said it was uncommitted. Later in the session, `@nestjs/cli` turned up in `package.json` while the docs still said to install it. Nobody had checked the docs against the repo; Claude noticed both by chance.
+2. **"Are you sure I do it from platform.claude.com? I can't go to the subscription settings page."** The owner was looking for API billing in claude.ai's settings. Claude checked the current docs rather than answering from memory: the Console moved to platform.claude.com, keys are at `/settings/keys`, and API billing is entirely separate from a Pro plan.
+3. **No key yet, so the polish.** The owner picked the nine minor Phase 1-B findings from a short list of options. Three needed a call, and Claude made them without a round of questions, stating each ruling up front:
+   - the error lead text
+   - what to do about `ANTHROPIC_CUSTOM_HEADERS`
+   - how `install.sh` picks a model
+
+   The SDD workspace holding the original review text had been deleted, so the reasoning behind the one-line deferred items had to be dug out of the session transcript.
+4. **Test first, and one partial edit.** Eight new tests failed as expected before the fixes. One multi-edit script stopped halfway on a wrong anchor and left the gateway half-changed. The test run made it obvious, and it was fixed in the next step. One SQLite repository test failed once and never again.
+5. **"Are there any takeaways from this session we can build useful skills from?"** Claude listed seven frictions from the day, mapped each to a check, and proposed three pieces of tooling plus an optional fourth. The owner's answer: "do them all. let's make sure we're effectively working on curbie here as we have a lot more dev work to go, let's streamline what we can."
+6. **Every check was tested by breaking something.**
+   - **The drift checker:** run on the docs as committed, it reproduced the morning's drift exactly. On the live tree it caught one stale line Claude had missed.
+   - **The red check:** it found two of Claude's own new tests that had never been red.
+   - **Planted failures in the gate:** a planted flaky test came out as `FLAKY`, and a planted count drop failed the run. Junk `ANTHROPIC_*` and `CURBIE_*` variables in the shell no longer reached the boot smoke.
+   - **The doc scanner:** run against the day's code changes and the old docs, it found every stale reference that had been fixed by hand earlier, and it even flagged its own SKILL.md example.
+   - **shellcheck:** it found three pre-existing warnings in `install.sh` and `ollama-service.sh`. They were fixed rather than suppressed, because suppressing them would have meant `#` directive comments, which the project bans.
+
+### Decided
+- **Model errors lead with "Curbie couldn't get an answer from the model"** in chat and in the recipe scan. "Isn't responding" was false for a 400, which is the case when credit runs out.
+- **Anthropic mode refuses to start while `ANTHROPIC_CUSTOM_HEADERS` is set.** The SDK merges it into every request and can't be told to ignore it, so a loud refusal beats silently sending extra headers (design §5.8).
+- **The mapper refuses an empty conversation, or one ending on an assistant turn,** instead of letting the API return a 400.
+- **`install.sh` reads `CURBIE_MODEL` only in ollama mode.** With Claude as the default, it would otherwise try to `ollama pull claude-haiku-5-5`.
+- **The red check runs in a throwaway git worktree, not with `git stash`.** The owner commits from this working tree, so nothing may touch it.
+- **`FLAKY` doesn't fail the gate, but it's counted and named.** A test seen twice gets fixed before new work.
+- **The test-count baseline only moves on a green full run,** and a drop fails unless it's explicitly allowed.
+- **The boot smoke and the diagnostic check run under `env -i`,** so the developer's shell can't decide the result.
+- **Deferred review findings go in a ledger** (`docs/review-findings.md`) with location, impact and proposed fix, not as one-line bullets in the resume plan.
+- **The skills were tested against planted failures, not subagent pressure scenarios.** They're mostly scripts, and a planted failure is the more direct test.
+
+### Produced
+- **Polish:**
+  - `MODEL_UNAVAILABLE_LEAD` and the new wording
+  - the `ANTHROPIC_CUSTOM_HEADERS` refusal
+  - `assertSendableOrder` in the mapper
+  - the `translateAnthropicError` rename
+  - the `CollectedToolResult` interface
+  - `HostedModelLoader` without its unused parameter
+  - the scanner test now asserting which card was saved
+  - the diagnostic loading the SDK lazily, with a pinned client and no `think` in anthropic mode
+  - `install.sh` model selection
+  - SC2155 fixes in both scripts
+  - 624 tests in 62 suites
+- **Tooling:**
+  - `/curbie-start`, with `state.js`
+  - `/curbie-check`, with `check.sh --quick`, `--red` (`red.sh`), and the script-lint, flaky-test, test-count and clean-environment steps
+  - `/curbie-docsync`, with `docsync.js`
+  - `docs/review-findings.md`, with 8 entries
+  - `curbie-wrap` updated to run all of them
+- **Docs:** design §4.5 and §5.8, the `installation.md` config table, README, CLAUDE.md Commands and Source of truth, and the memory pointer to `/curbie-start`.
+
+### Still open
+- The owner commits Session 10, gets an API key, and runs the live check, including step 9 (Ollama), which needs no key.
+- Whether Haiku writes tool calls as text with thinking off. The diagnostic will show it.
+- The SQLite contract test that failed once (`docs/review-findings.md`).
+- Try `npm run dev` for the first time.
+
+### Takeaways for the blog
+- **State docs go stale the moment the owner acts.** A commit or an install between sessions made them wrong, so checking them against git has to be the first step of a session, not a habit someone remembers.
+- **A deferred finding needs its reasoning written down.** One-line bullets survived the session; the detail behind them didn't, and recovering it meant mining a transcript.
+- **Tests guard the code, not the prose.** Six doc references to the old error text passed every test. A scanner that diffs removed strings against the docs found all of them in one pass.
+- **Test the checker by breaking things on purpose.** Every new check was run against a planted failure first, and those runs caught real misses: a stale line, two tests that were never red, three script warnings.
+- **Don't let the developer's shell vote.** A boot smoke that inherits the shell's environment can pass or fail for reasons that have nothing to do with the code.

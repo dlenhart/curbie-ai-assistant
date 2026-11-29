@@ -172,7 +172,11 @@ describe('RecipeInboxScanner', () => {
 
     expect(report.importedCount).toBe(1);
     expect(report.problems).toEqual([{ subject: 'Apple', reason: SCAN_PROBLEM_MESSAGES.modelRefused }]);
-    expect(repository.listSummaries()).toHaveLength(1);
+    expect(repository.listSummaries().map((summary) => summary.title)).toEqual(['Zebra']);
+  });
+
+  it('words an unavailable model without claiming it is down', () => {
+    expect(SCAN_PROBLEM_MESSAGES.modelUnavailable).toBe("Curbie couldn't get an answer from the model.");
   });
 
   it('reports ocrUnavailable when the helper is missing, and noText for a blank card', async () => {

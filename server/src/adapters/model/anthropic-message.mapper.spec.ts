@@ -225,4 +225,34 @@ describe('toAnthropicConversation', () => {
     expect(conversation.messages[7]).toEqual({ role: 'user', content: 'Rejection two.' });
     expect(conversation.messages[conversation.messages.length - 1].role).toBe('user');
   });
+
+  it('throws when nothing is left to send', () => {
+    expect(() => toAnthropicConversation([{ role: 'system', content: 'Rules.' }], { hasTools: false })).toThrow(
+      /no turns to send/,
+    );
+  });
+
+  it('throws when only assistant turns follow the system prompt', () => {
+    expect(() =>
+      toAnthropicConversation(
+        [
+          { role: 'system', content: 'Rules.' },
+          { role: 'assistant', content: 'Hello.', toolCalls: [] },
+        ],
+        { hasTools: false },
+      ),
+    ).toThrow(/no turns to send/);
+  });
+
+  it('throws when the conversation would end on an assistant turn', () => {
+    expect(() =>
+      toAnthropicConversation(
+        [
+          { role: 'user', content: 'hi' },
+          { role: 'assistant', content: 'Hello.', toolCalls: [] },
+        ],
+        { hasTools: false },
+      ),
+    ).toThrow(/ends on an assistant turn/);
+  });
 });

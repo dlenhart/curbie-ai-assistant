@@ -21,7 +21,7 @@ export class AnthropicModelAdapter implements ModelPort {
     try {
       return await this.options.messagesCreate(params);
     } catch (error) {
-      throw toModelUnavailableError(error);
+      throw translateAnthropicError(error);
     }
   }
 }
@@ -73,7 +73,7 @@ function toToolArguments(input: unknown): Record<string, unknown> {
   return input as Record<string, unknown>;
 }
 
-function toModelUnavailableError(error: unknown): unknown {
+function translateAnthropicError(error: unknown): unknown {
   if (error instanceof Anthropic.APIConnectionTimeoutError) {
     return new ModelUnavailableError('the Anthropic API timed out.');
   }
